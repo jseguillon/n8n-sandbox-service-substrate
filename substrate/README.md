@@ -96,6 +96,36 @@ Create a new versioned ActorTemplate because templates are immutable. Preserve
 the old template while existing Actors still depend on it. `SUBSTRATE_ACTOR_TAG`
 is optional for manually prepared snapshots, but is not needed for this pattern.
 
+### Compare snapshot fidelity
+
+For a fair MEMORY, ROOTFS, and VOLUMES comparison, give every test template the
+same durable workspace volume. Add these fields to each test template:
+
+```yaml
+volumes:
+- name: workspace
+  durableDir: {}
+containers:
+- name: sandbox
+  volumeMounts:
+  - name: workspace
+    mountPath: /home/user/workspace
+```
+
+Then change only `snapshotConfig.preferredFidelity` between
+`SNAPSHOT_FIDELITY_MEMORY`, `SNAPSHOT_FIDELITY_ROOTFS`, and
+`SNAPSHOT_FIDELITY_VOLUMES`. Without a durable directory, VOLUMES snapshot
+creation fails. With the mount, it preserves workspace data but not other root
+filesystem changes or process memory.
+
+On 2026-11-19, three fresh Actors and 15 reused calls per mode gave median
+initialization-plus-setup times of 4.810 / 6.037 / 4.458 seconds for MEMORY /
+ROOTFS / VOLUMES. Reused `ls` calls took 357 / 373 / 308 milliseconds, including
+lifecycle work. Each mode passed all 16 live test records with zero npm install
+calls during n8n setup. This was a small same-node test. The deployment retains
+MEMORY. The companion n8n `docs/substrate-startup-latency.md` records the full
+method, samples, image digests, limits, and reproducible benchmark command.
+
 ## Lifecycle
 
 An actor name is the sandbox identifier. It must be a DNS-1123 label. The
