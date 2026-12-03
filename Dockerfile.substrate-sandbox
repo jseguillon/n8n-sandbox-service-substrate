@@ -60,6 +60,15 @@ RUN python3 -m venv venv \
     && printf 'prefix=/home/user/.npm-global\n' > .npmrc \
     && mkdir -p .npm-global/bin workspace/src workspace/chunks workspace/node-types
 
-EXPOSE 8081
+# Node resolves imports from the workspace through its parent directory. A
+# durable mount at /home/user/workspace therefore does not hide these packages.
+RUN npm install --prefix /home/user --ignore-scripts --no-audit --no-fund --save-exact \
+    @n8n/workflow-sdk@1.5.0 tsx@4.19.3 typescript@7.0.2 @types/node@24.10.1 \
+    && ln -s /home/user/node_modules/.bin/tsx /home/user/.npm-global/bin/tsx \
+    && ln -s /home/user/node_modules/.bin/tsc /home/user/.npm-global/bin/tsc \
+    && npm cache clean --force
 
-CMD ["/usr/local/bin/sandbox-daemon", "--listen-addr", ":8081"]
+EXPOSE 80
+
+ENTRYPOINT ["/usr/local/bin/sandbox-daemon"]
+CMD ["--listen-addr", ":80"]
