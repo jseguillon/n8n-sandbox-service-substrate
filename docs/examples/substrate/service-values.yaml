@@ -1,5 +1,5 @@
 fullnameOverride: sandbox
-auth: {existingSecret: sandbox-auth}
+auth: {autoGenerate: true}
 tls:
   mode: certManager
   certManager: {issuerRef: {name: sandbox-ca, kind: Issuer, group: cert-manager.io}}
@@ -10,6 +10,7 @@ runner:
   isolation: substrate
   replicaCount: 1
   substrate:
+    createServiceAccount: true
     atespace: n8n-runner-poc
     actorTemplate: workspace-rootfs-v1
     publicWebHosts: ['*']

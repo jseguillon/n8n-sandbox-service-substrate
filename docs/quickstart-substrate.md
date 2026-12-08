@@ -26,17 +26,16 @@ The Actor image contains the workspace SDK for the pinned n8n version. The templ
 ```bash
 k create namespace n8n-runner-poc
 k label namespace n8n-runner-poc ate.dev/api-access=true
-k -n n8n-runner-poc create serviceaccount substrate-runner
 # Create n8n-app only if the namespace does not exist.
 k get namespace n8n-app || k create namespace n8n-app
-a get workers -l workload=n8n-sandbox
 a create atespace n8n-runner-poc
 a create access-policy -a n8n-runner-poc -f "$ex/access-policy.yaml"
+a get workers -l workload=n8n-sandbox
 envsubst '${ACTOR_IMAGE}' < "$ex/actor-template.yaml" | a create actor-template -f -
 a get actor-template workspace-rootfs-v1 -a n8n-runner-poc
 ```
 
-Wait for an active worker and a non-empty golden tag. Adapt the WorkerPool selector before creating the template if your pool uses another label. **Also add `spiffe://cluster.local/ns/n8n-runner-poc/sa/substrate-runner` to the ATE router's `--ingress-allowed-spiffe-ids`** and wait for its rollout. Preserve existing identities. The editor binding authorizes lifecycle RPCs; it does not authorize file and exec traffic through the router. This SPIFFE allowlist is cluster-wide: trust the runner as infrastructure.
+Check for an active worker and wait for a non-empty golden tag. If your existing pool uses a different label, adjust the ActorTemplate selector before creating the template. **Add `spiffe://cluster.local/ns/n8n-runner-poc/sa/substrate-runner` to the ATE router's `--ingress-allowed-spiffe-ids`** and wait for its rollout. Preserve existing identities. The editor binding authorizes lifecycle RPCs; it does not authorize file and exec traffic through the router. This SPIFFE allowlist is cluster-wide: trust the runner as infrastructure.
 
 ## 2. Install sandbox-service
 
@@ -45,15 +44,12 @@ Provide a namespaced cert-manager CA `Issuer` named `sandbox-ca` in `n8n-runner-
 For a fresh test namespace with cert-manager installed, run `k -n n8n-runner-poc create -f "$ex/poc-issuer.yaml"`, then `k -n n8n-runner-poc wait issuer/sandbox-ca --for=condition=Ready --timeout=90s`.
 
 ```bash
-umask 077
-secrets=$(mktemp -d); trap 'rm -rf "$secrets"' EXIT
-for key in api-keys runner-api-key runner-registration-token; do openssl rand -hex 32 | tr -d '\n' > "$secrets/$key"; done
-cp "$secrets/runner-api-key" "$secrets/runner-api-keys"
-k -n n8n-runner-poc create secret generic sandbox-auth --from-file="$secrets"
 h upgrade --install sandbox charts/n8n-sandbox-service -n n8n-runner-poc \
   -f "$ex/service-values.yaml" --set-string runner.substrate.image="$RUNNER_IMAGE" --wait --timeout 5m
 k -n n8n-runner-poc get pods,svc
 ```
+
+For fresh installs the example creates the `substrate-runner` ServiceAccount and `sandbox-auth` Secret as ordinary release resources. Upgrades reuse the live credentials. For an existing installation with externally managed resources, **keep** `runner.substrate.createServiceAccount=false`, `auth.autoGenerate=false` and `auth.existingSecret=sandbox-auth`. Do not delete the old identity or keys. Use an existing Secret for render-only GitOps: `helm template` cannot look up live credentials. Protect Helm release Secrets as well as application Secrets.
 
 With `publicWebHosts: ['*']`, **Sandbox internet access** selects one of two ATE Actor `default` egress policies before resume. On: all hostnames, HTTP on port 80 and TLS passthrough on all ports. Off: an empty rule list, including no external DNS. The switch selects a different workspace identity; it does not edit the golden template. Inspect either Actor with `a get egress-policy <actor-name> -a n8n-runner-poc -o yaml`. A wildcard hostname policy is not a public-IP filter: enforce private, metadata and cluster destination restrictions on the actual egress path before enabling it for untrusted workloads. To restrict public workspaces instead, list exact trusted hosts (HTTP/80 and TLS/443); an empty list refuses public creates. Existing Actors retain their stored policy across Helm upgrades. To migrate them without deleting workspace files, update only known public Actors' policies with the ATE CLI, retaining the policy UID and version.
 
@@ -64,7 +60,9 @@ ATE CPU and memory limits come from the template. Shared service volumes and Cod
 Mint a tenant-scoped key using [`POST /admin/tenants`](API.md#post-admintenants). Give n8n the tenant key, not the admin or runner secrets. For example, with `kubectl --context "$KUBECTL_CONTEXT" -n n8n-runner-poc port-forward svc/sandbox-api 18683:8080` in another terminal:
 
 ```bash
-{ printf 'X-Api-Key: '; cat "$secrets/api-keys"; printf '\n'; } > "$secrets/header"
+umask 077
+secrets=$(mktemp -d); trap 'rm -rf "$secrets"' EXIT
+{ printf 'X-Api-Key: '; k -n n8n-runner-poc get secret sandbox-auth -o jsonpath='{.data.api-keys}' | base64 -d; printf '\n'; } > "$secrets/header"
 curl -fsS -H @"$secrets/header" -H 'Content-Type: application/json' \
   -d '{"name":"vanilla-n8n","max_sandboxes":8}' http://127.0.0.1:18683/admin/tenants \
   | jq -erj '.key.api_key' > "$secrets/tenant-key"

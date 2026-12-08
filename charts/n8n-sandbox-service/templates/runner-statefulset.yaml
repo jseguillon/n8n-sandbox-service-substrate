@@ -28,7 +28,7 @@ spec:
       {{- if or $substrate .Values.podAnnotations $runner.podAnnotations }}
       annotations:
         {{- if $substrate }}
-        checksum/substrate-config: {{ toJson $runner.substrate | sha256sum }}
+        checksum/substrate-config: {{ omit $runner.substrate "createServiceAccount" | toJson | sha256sum }}
         {{- end }}
         {{- with .Values.podAnnotations }}
         {{- toYaml . | nindent 8 }}

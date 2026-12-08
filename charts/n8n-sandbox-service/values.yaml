@@ -4,6 +4,8 @@ commonLabels: {}
 podAnnotations: {}
 
 auth:
+  # Generate base credentials on a fresh Helm install; reuse the live Secret on upgrade.
+  autoGenerate: false
   # Set this to use a Secret created outside this chart.
   # When set, auth.generated is ignored.
   existingSecret: ""
@@ -281,7 +283,7 @@ api:
 # runner.isolation is read; values in the other subblock are ignored.
 runner:
   substrate:
-    # Create this dedicated service account and authorize it in ATE first.
+    createServiceAccount: false # Fresh-install example enables this. Existing identities stay external.
     serviceAccountName: substrate-runner
     atespace: ""
     actorTemplate: ""
