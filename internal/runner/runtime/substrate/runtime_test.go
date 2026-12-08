@@ -82,13 +82,13 @@ func TestCreationPolicyAndOwnership(t *testing.T) {
 	for _, mode := range []rt.Egress{rt.EgressPublic, rt.EgressNone} {
 		t.Run(string(mode), func(t *testing.T) {
 			c := &recordingControl{}
-			r := Runtime{client: c, router: &routerTransport{prefix: "sb-"}, space: "test", template: "golden", publicHosts: []string{"example.com"}}
+			r := Runtime{client: c, router: &routerTransport{prefix: "sb-"}, space: "test", template: "golden", publicHosts: []string{"*"}}
 			info, err := r.CreateSandbox(t.Context(), testID, &rt.CreateOptions{Egress: mode})
 			if err != nil || !c.resumed {
 				t.Fatalf("create: %v", err)
 			}
 			if mode == rt.EgressPublic {
-				if !strings.HasPrefix(info.Name, "sb-web-") || len(c.policy.Rules) != 2 || c.policy.Rules[0].GetHttp().GetHostnames()[0] != "example.com" {
+				if !strings.HasPrefix(info.Name, "sb-web-") || len(c.policy.Rules) != 2 || c.policy.Rules[0].GetHttp().GetHostnames()[0] != "*" || c.policy.Rules[0].GetHttp().GetPorts().GetNumbers()[0] != 80 || c.policy.Rules[1].GetTlsPassthrough().GetHostnames()[0] != "*" || c.policy.Rules[1].GetTlsPassthrough().GetPorts().GetAll() == nil {
 					t.Fatal("wrong public policy")
 				}
 			} else if len(c.policy.Rules) != 0 || info.Name != "sb-"+testID {
