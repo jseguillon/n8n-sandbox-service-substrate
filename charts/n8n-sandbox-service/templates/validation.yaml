@@ -29,8 +29,8 @@
 {{- if hasKey .Values.monitoring.serviceMonitor "sysboxRunner" -}}
 {{- fail "monitoring.serviceMonitor.sysboxRunner was renamed: set monitoring.serviceMonitor.runner instead" -}}
 {{- end -}}
-{{- if not (has .Values.runner.isolation (list "sysbox" "privileged")) -}}
-{{- fail "runner.isolation must be one of: sysbox, privileged" -}}
+{{- if not (has .Values.runner.isolation (list "sysbox" "privileged" "substrate")) -}}
+{{- fail "runner.isolation must be one of: sysbox, privileged, substrate" -}}
 {{- end -}}
 {{- if eq .Values.runner.isolation "privileged" -}}
 {{- if ne .Values.runner.acknowledgePrivileged true -}}
