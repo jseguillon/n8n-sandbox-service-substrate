@@ -52,6 +52,19 @@ render --set dataPlane.mode=external --set networkPolicy.enabled=true >/dev/null
 render "${privileged[@]}" >/dev/null
 render "${privileged[@]}" --set networkPolicy.enabled=true >/dev/null
 
+echo "==> Substrate bootstrap and upgrade guards"
+substrate=(--set runner.isolation=substrate --set runner.substrate.image=runner:test --set runner.substrate.atespace=test --set runner.substrate.actorTemplate=test --set runner.substrate.createServiceAccount=true)
+resources=$(render "${substrate[@]}" --show-only templates/substrate.yaml)
+grep -q '^kind: ServiceAccount$' <<<"$resources"
+grep -q '^automountServiceAccountToken: false$' <<<"$resources"
+if render --set dataPlane.mode=external "${substrate[@]}" | grep -E '^  name: substrate-runner$' >/dev/null; then
+	echo 'external mode created Substrate resources' >&2
+	exit 1
+fi
+must_fail 'choose auth.autoGenerate or auth.existingSecret' --set auth.autoGenerate=true
+must_fail 'distinct auth.secretKeys names' --set auth.existingSecret= --set auth.autoGenerate=true --set auth.secretKeys.runnerApiKey=api-keys
+must_fail 'cannot read the generated auth Secret' --is-upgrade --set auth.existingSecret= --set auth.autoGenerate=true
+
 echo "==> runner capacity must be a whole number"
 for bad in -5 abc 1.5; do
 	must_fail "runner.config.capacityTotal must be a whole number" --set "runner.config.capacityTotal=$bad"
