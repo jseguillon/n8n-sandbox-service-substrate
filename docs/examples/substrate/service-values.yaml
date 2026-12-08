@@ -12,7 +12,7 @@ runner:
   substrate:
     atespace: n8n-runner-poc
     actorTemplate: workspace-rootfs-v1
-    publicWebHosts: [example.com, registry.npmjs.org]
+    publicWebHosts: ['*']
   config: {capacityTotal: 8}
 networkPolicy:
   enabled: true
