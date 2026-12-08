@@ -288,7 +288,7 @@ runner:
     apiEndpoint: api.ate-system.svc:443
     routerUrl: https://atenet-router.ate-system.svc
     tokenAudience: api.ate-system.svc
-    publicWebHosts: [] # Exact operator-trusted public hostnames. Empty refuses public creates.
+    publicWebHosts: [] # ["*"] enables public web; exact hosts restrict it. Empty refuses public creates.
     image: "" # Full reference to the built runner-substrate image.
     runtime: {}
     scheduling: {}

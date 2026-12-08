@@ -81,6 +81,10 @@ func New(cfg *config.Config) (rt.Runtime, error) {
 		if host == "" {
 			continue
 		}
+		if host == "*" && get("PUBLIC_WEB_HOSTS") == "*" {
+			hosts = append(hosts, host)
+			continue
+		}
 		if len(host) > 253 || !strings.Contains(host, ".") || net.ParseIP(host) != nil {
 			return nil, errors.New("expected exact public DNS hostnames")
 		}

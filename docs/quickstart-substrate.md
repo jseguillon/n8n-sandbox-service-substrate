@@ -55,7 +55,9 @@ h upgrade --install sandbox charts/n8n-sandbox-service -n n8n-runner-poc \
 k -n n8n-runner-poc get pods,svc
 ```
 
-The example runner accepts general workspaces, including offline ones. Public workspaces only get HTTP/80 and TLS/443 to the listed `publicWebHosts`. Stock n8n refreshes npm metadata during workspace setup; the example includes `registry.npmjs.org`. **Only list trusted public DNS names** and enforce destination-IP restrictions at the egress gateway: a hostname match alone does not prevent private address resolution. An empty list refuses public creates. ATE CPU and memory limits come from the template. Shared service volumes and Code-node task sandboxes are not supported by this runner. Use a dedicated API/runner fleet with consistent capabilities.
+With `publicWebHosts: ['*']`, **Sandbox internet access** selects one of two ATE Actor `default` egress policies before resume. On: all hostnames, HTTP on port 80 and TLS passthrough on all ports. Off: an empty rule list, including no external DNS. The switch selects a different workspace identity; it does not edit the golden template. Inspect either Actor with `a get egress-policy <actor-name> -a n8n-runner-poc -o yaml`. A wildcard hostname policy is not a public-IP filter: enforce private, metadata and cluster destination restrictions on the actual egress path before enabling it for untrusted workloads. To restrict public workspaces instead, list exact trusted hosts (HTTP/80 and TLS/443); an empty list refuses public creates. Existing Actors retain their stored policy across Helm upgrades. To migrate them without deleting workspace files, update only known public Actors' policies with the ATE CLI, retaining the policy UID and version.
+
+ATE CPU and memory limits come from the template. Shared service volumes and Code-node task sandboxes are not supported by this runner. Use a dedicated API/runner fleet with consistent capabilities.
 
 ## 3. Connect the n8n Helm release
 

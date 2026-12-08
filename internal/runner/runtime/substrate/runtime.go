@@ -116,7 +116,14 @@ func rules(hosts []string) []*ate.EgressRule {
 	if len(hosts) == 0 {
 		return nil
 	}
-	return []*ate.EgressRule{{Http: &ate.HttpRule{Hostnames: hosts, Ports: &ate.Ports{Numbers: []int32{80}}}}, {TlsPassthrough: &ate.TlsPassthroughRule{Hostnames: hosts, Ports: &ate.Ports{Numbers: []int32{443}}}}}
+	tlsPorts := &ate.Ports{Numbers: []int32{443}}
+	if len(hosts) == 1 && hosts[0] == "*" {
+		tlsPorts = &ate.Ports{All: &ate.AllPorts{}}
+	}
+	return []*ate.EgressRule{
+		{Http: &ate.HttpRule{Hostnames: hosts, Ports: &ate.Ports{Numbers: []int32{80}}}},
+		{TlsPassthrough: &ate.TlsPassthroughRule{Hostnames: hosts, Ports: tlsPorts}},
+	}
 }
 func (r *Runtime) CreateSandbox(ctx context.Context, id string, opts *rt.CreateOptions) (*rt.SandboxInfo, error) {
 	ref, err := r.ref(id)
