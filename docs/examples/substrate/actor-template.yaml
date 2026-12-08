@@ -1,0 +1,21 @@
+metadata: {atespace: n8n-runner-poc, name: workspace-rootfs-v1}
+workerSelector: {matchLabels: {workload: n8n-sandbox}}
+containers:
+  - name: sandbox
+    image: ${ACTOR_IMAGE}
+    command: [/bin/sh, -ec]
+    args:
+      - |
+        if [ ! -f /home/user/workspace/.image-seeded ]; then
+          cp -R /home/user/workspace-seed/. /home/user/workspace/
+          touch /home/user/workspace/.image-seeded
+        fi
+        exec /usr/local/bin/sandbox-daemon --listen-addr :80
+    volumeMounts: [{name: data, mountPath: /home/user/workspace}]
+    wakeupProbe: {httpGet: {path: /healthz, port: 80}, timeoutSeconds: 180}
+    securityContext: {capabilities: {drop: [ALL], add: [NET_BIND_SERVICE]}}
+resources: {limits: {cpuMillicores: '1000', memoryBytes: '536870912'}}
+volumes: [{name: data, durableDir: {}}]
+snapshotConfig:
+  preferredFidelity: SNAPSHOT_FIDELITY_ROOTFS
+  goldenSnapshotConfig: {mode: GOLDEN_SNAPSHOT_MODE_ENABLED}

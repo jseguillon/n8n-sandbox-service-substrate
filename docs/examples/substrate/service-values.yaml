@@ -1,0 +1,22 @@
+fullnameOverride: sandbox
+auth: {existingSecret: sandbox-auth}
+tls:
+  mode: certManager
+  certManager: {issuerRef: {name: sandbox-ca, kind: Issuer, group: cert-manager.io}}
+api:
+  persistence: {enabled: true, size: 2Gi}
+  config: {idleStopAfter: 5m, idleSweepInterval: 30s}
+runner:
+  isolation: substrate
+  replicaCount: 1
+  substrate:
+    atespace: n8n-runner-poc
+    actorTemplate: workspace-rootfs-v1
+    publicWebHosts: [example.com, registry.npmjs.org]
+  config: {capacityTotal: 8}
+networkPolicy:
+  enabled: true
+  api:
+    httpIngressFrom:
+      - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: n8n-app}}
+        podSelector: {matchLabels: {app.kubernetes.io/instance: vanilla}}
