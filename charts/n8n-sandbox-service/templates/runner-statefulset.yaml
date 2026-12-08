@@ -1,5 +1,6 @@
 {{- $runner := .Values.runner }}
 {{- $privileged := eq $runner.isolation "privileged" }}
+{{- $substrate := eq $runner.isolation "substrate" }}
 {{- $iso := index $runner $runner.isolation }}
 {{- $component := include "n8n-sandbox-service.runnerComponent" . }}
 {{- $runnerName := include "n8n-sandbox-service.runnerName" . }}
@@ -24,8 +25,11 @@ spec:
     metadata:
       labels:
         {{- include "n8n-sandbox-service.selectorLabels" (dict "Release" .Release "Chart" .Chart "Values" .Values "component" $component) | nindent 8 }}
-      {{- if or .Values.podAnnotations $runner.podAnnotations }}
+      {{- if or $substrate .Values.podAnnotations $runner.podAnnotations }}
       annotations:
+        {{- if $substrate }}
+        checksum/substrate-config: {{ toJson $runner.substrate | sha256sum }}
+        {{- end }}
         {{- with .Values.podAnnotations }}
         {{- toYaml . | nindent 8 }}
         {{- end }}
@@ -34,6 +38,16 @@ spec:
         {{- end }}
       {{- end }}
     spec:
+      {{- if $substrate }}
+      serviceAccountName: {{ required "set runner.substrate.serviceAccountName" $iso.serviceAccountName }}
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      {{- end }}
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
@@ -46,7 +60,12 @@ spec:
       {{- end }}
       containers:
         - name: runner
+          {{- if $substrate }}
+          image: {{ required "set runner.substrate.image" $iso.image | quote }}
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+          {{- else }}
           image: "{{ $runner.image.repository }}:{{ $runner.image.tag | default .Chart.AppVersion }}"
+          {{- end }}
           imagePullPolicy: {{ $runner.image.pullPolicy }}
           {{- if $privileged }}
           securityContext:
@@ -143,8 +162,13 @@ spec:
               subPath: config.json
               readOnly: true
             {{- end }}
+            {{- if $substrate }}
+            - {name: substrate-identity, mountPath: /run/substrate, readOnly: true}
+            - {name: runner-data, mountPath: {{ $runner.config.dataDir | quote }}}
+            {{- else }}
             - name: docker-data
               mountPath: {{ include "n8n-sandbox-service.runnerDockerDataMountPath" . | quote }}
+            {{- end }}
             {{- if $runner.volumeCache.emptyDir.enabled }}
             - name: volume-cache
               mountPath: {{ include "n8n-sandbox-service.runnerVolumeCacheDir" . | quote }}
@@ -171,7 +195,19 @@ spec:
               - key: {{ $runner.dockerConfig.configKey }}
                 path: config.json
         {{- end }}
-        {{- if $dockerEmptyDir }}
+        {{- if $substrate }}
+        - name: runner-data
+          emptyDir: {}
+        - name: substrate-identity
+          projected:
+            sources:
+              - serviceAccountToken: {audience: {{ $iso.tokenAudience | quote }}, expirationSeconds: 3600, path: token}
+              - clusterTrustBundle:
+                  signerName: servicedns.podcert.ate.dev/identity
+                  labelSelector: {matchLabels: {podcert.ate.dev/canarying: live}}
+                  path: ca.crt
+              - podCertificate: {signerName: podidentity.podcert.ate.dev/identity, credentialBundlePath: bundle.pem, keyType: ECDSAP256}
+        {{- else if $dockerEmptyDir }}
         {{- $emptyDir := $runner.dockerDataRoot.emptyDir | default dict }}
         - name: docker-data
           {{- if $emptyDir.sizeLimit }}

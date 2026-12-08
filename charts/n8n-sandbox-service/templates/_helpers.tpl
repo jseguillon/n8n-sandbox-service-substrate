@@ -91,7 +91,7 @@ name would break existing sysbox releases on upgrade. Switching isolation
 recreates the runner resources under the other name.
 */}}
 {{- define "n8n-sandbox-service.runnerComponent" -}}
-{{- if eq .Values.runner.isolation "privileged" -}}privileged-runner{{- else -}}sysbox-runner{{- end -}}
+{{- printf "%s-runner" .Values.runner.isolation -}}
 {{- end }}
 
 {{/*
@@ -109,8 +109,8 @@ same runner.
 {{- define "n8n-sandbox-service.runnerName" -}}
 {{- $fullname := include "n8n-sandbox-service.fullname" . -}}
 {{- $maxLength := 61 -}}
-{{- if eq .Values.runner.isolation "privileged" -}}
-{{- $suffix := "-privileged-runner" -}}
+{{- if ne .Values.runner.isolation "sysbox" -}}
+{{- $suffix := printf "-%s-runner" .Values.runner.isolation -}}
 {{- $baseLength := sub $maxLength (len $suffix) | int -}}
 {{- if le (len $fullname) $baseLength -}}
 {{- printf "%s%s" $fullname $suffix -}}

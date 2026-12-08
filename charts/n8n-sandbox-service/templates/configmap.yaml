@@ -41,8 +41,19 @@ metadata:
     {{- include "n8n-sandbox-service.labels" . | nindent 4 }}
     app.kubernetes.io/component: {{ include "n8n-sandbox-service.runnerComponent" . }}
 data:
+  {{- if eq $runner.isolation "substrate" }}
+  SUBSTRATE_ATESPACE: {{ required "set runner.substrate.atespace" $runner.substrate.atespace | quote }}
+  SUBSTRATE_ACTOR_TEMPLATE: {{ required "set runner.substrate.actorTemplate" $runner.substrate.actorTemplate | quote }}
+  SUBSTRATE_API_ENDPOINT: {{ $runner.substrate.apiEndpoint | quote }}
+  SUBSTRATE_ROUTER_URL: {{ $runner.substrate.routerUrl | quote }}
+  SUBSTRATE_PUBLIC_WEB_HOSTS: {{ join "," $runner.substrate.publicWebHosts | quote }}
+  SUBSTRATE_CA_FILE: /run/substrate/ca.crt
+  SUBSTRATE_TOKEN_FILE: /run/substrate/token
+  SUBSTRATE_ROUTER_CREDENTIAL_FILE: /run/substrate/bundle.pem
+  {{- else }}
   SANDBOX_RUNNER_DOCKER_SANDBOX_IMAGE: {{ include "n8n-sandbox-service.sandboxImage" . | quote }}
   SANDBOX_RUNNER_DOCKER_HOST: {{ $runner.config.dockerHost | quote }}
+  {{- end }}
   SANDBOX_RUNNER_LISTEN_ADDR: {{ $runner.config.listenAddr | quote }}
   SANDBOX_RUNNER_CONTROL_GRPC_LISTEN_ADDR: {{ $runner.config.controlGrpcListenAddr | quote }}
   SANDBOX_RUNNER_DATA_DIR: {{ $runner.config.dataDir | quote }}

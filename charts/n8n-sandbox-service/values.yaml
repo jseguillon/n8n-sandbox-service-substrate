@@ -280,6 +280,18 @@ api:
 # differ only in the source of privilege. Only the subblock that matches
 # runner.isolation is read; values in the other subblock are ignored.
 runner:
+  substrate:
+    # Create this dedicated service account and authorize it in ATE first.
+    serviceAccountName: substrate-runner
+    atespace: ""
+    actorTemplate: ""
+    apiEndpoint: api.ate-system.svc:443
+    routerUrl: https://atenet-router.ate-system.svc
+    tokenAudience: api.ate-system.svc
+    publicWebHosts: [] # Exact operator-trusted public hostnames. Empty refuses public creates.
+    image: "" # Full reference to the built runner-substrate image.
+    runtime: {}
+    scheduling: {}
   # How the runner gets the privileges Docker-in-Docker needs:
   # - sysbox: run under the sysbox-runc RuntimeClass. Needs sysbox installed
   #   on the nodes. Recommended.
