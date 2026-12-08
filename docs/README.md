@@ -7,6 +7,7 @@
 | Linux | Production, Docker runner with Sysbox isolation | [quickstart-linux.md](quickstart-linux.md) |
 | Linux + KVM | Production, Firecracker runner | [quickstart-firecracker-linux.md](quickstart-firecracker-linux.md) |
 | Kubernetes | Production cluster deployment (Helm) | [quickstart-k8s.md](quickstart-k8s.md) · [chart README](../charts/n8n-sandbox-service/README.md) |
+| Kubernetes with Agent Substrate | Run stock n8n against the Substrate runner using Helm | [quickstart-substrate.md](quickstart-substrate.md) |
 | macOS | Local development, privileged containers | [quickstart-macos.md](quickstart-macos.md) |
 
 ## Reference

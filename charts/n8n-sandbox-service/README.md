@@ -1,6 +1,6 @@
 # n8n Sandbox Service Helm Chart
 
-This chart deploys the n8n Sandbox Service API and, optionally, an in-cluster Docker-in-Docker runner.
+This chart deploys the n8n Sandbox Service API and, optionally, an in-cluster Docker or [Substrate runner](../../docs/quickstart-substrate.md).
 
 ## Install
 
@@ -26,7 +26,7 @@ The default of `1000` is a placeholder, not sized for any node: set it yourself.
 
 `dataPlane.mode` selects where the data plane runs:
 
-- `in-cluster` — the chart renders a Docker-in-Docker runner StatefulSet. `runner.isolation` selects how the runner gets its privileges.
+- `in-cluster` — the chart renders a runner StatefulSet. `runner.isolation` selects Docker with Sysbox, privileged Docker, or Substrate.
 - `external` — runners live outside Kubernetes. The chart renders only the API resources.
 
 The Firecracker runner is a separate image/entrypoint for external host deployments and is not charted here yet.
@@ -39,10 +39,11 @@ kubectl -n n8n-sandbox describe statefulset -l app.kubernetes.io/name=n8n-sandbo
 
 ## Runner Isolation
 
-`runner.isolation` selects the source of privilege for the in-cluster runner. Both isolations run the same runner image.
+`runner.isolation` selects the in-cluster runner. The two Docker modes run the same image.
 
 - `sysbox` (default) — run under the `sysbox-runc` RuntimeClass. Needs sysbox installed on the nodes. Recommended.
 - `privileged` — run with `privileged: true`. Any node can run it. See below.
+- `substrate` — use `runner.substrate.image` and a dedicated ATE service identity. The runner needs neither Docker nor a RuntimeClass. Set workspace resources on the ActorTemplate. Follow the [two-release walkthrough](../../docs/quickstart-substrate.md).
 
 The isolation-specific settings (`runtime` and `scheduling`) live in the `runner.sysbox` and `runner.privileged` subblocks. The chart reads only the subblock that matches `runner.isolation`; values in the other subblock are ignored. All other `runner.*` keys are shared between isolations.
 
