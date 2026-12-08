@@ -6,7 +6,7 @@ This chart deploys the n8n Sandbox Service API and, optionally, an in-cluster Do
 
 Create or provide:
 
-- An auth Secret with API keys and runner registration tokens, or set `auth.*` values and let the chart create one.
+- An existing auth Secret, explicit `auth.generated` values, or `auth.autoGenerate=true` for a fresh, cluster-connected Helm install. Auto-generation creates three independent credentials (the API and runner share the runner API key). Helm reuses the release-owned Secret on upgrade and refuses to rotate missing credentials. Uninstall deletes a chart-owned Secret. Use `auth.existingSecret` for externally managed credentials and render-only delivery.
 - TLS Secrets for the API registration server, API control client, runner registration client, and runner control server, or set `tls.mode=certManager`.
 - A Sysbox-ready node pool for `runner.isolation=sysbox` (the default). Use `runner.isolation=privileged` on clusters that cannot install sysbox.
 
@@ -43,7 +43,7 @@ kubectl -n n8n-sandbox describe statefulset -l app.kubernetes.io/name=n8n-sandbo
 
 - `sysbox` (default) — run under the `sysbox-runc` RuntimeClass. Needs sysbox installed on the nodes. Recommended.
 - `privileged` — run with `privileged: true`. Any node can run it. See below.
-- `substrate` — use `runner.substrate.image` and a dedicated ATE service identity. The runner needs neither Docker nor a RuntimeClass. Set workspace resources on the ActorTemplate. Follow the [two-release walkthrough](../../docs/quickstart-substrate.md).
+- `substrate` — use `runner.substrate.image` and a dedicated ATE service identity. Enable `runner.substrate.createServiceAccount` for a new identity, or reference an existing `serviceAccountName`. The ActorTemplate must select an existing gVisor WorkerPool. Follow the [two-release walkthrough](../../docs/quickstart-substrate.md).
 
 The isolation-specific settings (`runtime` and `scheduling`) live in the `runner.sysbox` and `runner.privileged` subblocks. The chart reads only the subblock that matches `runner.isolation`; values in the other subblock are ignored. All other `runner.*` keys are shared between isolations.
 

@@ -1,0 +1,10 @@
+{{- $cfg := .Values.runner.substrate }}
+{{- if and (eq .Values.dataPlane.mode "in-cluster") (eq .Values.runner.isolation "substrate") $cfg.createServiceAccount }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ required "set runner.substrate.serviceAccountName" $cfg.serviceAccountName | quote }}
+  labels:
+    {{- include "n8n-sandbox-service.labels" . | nindent 4 }}
+automountServiceAccountToken: false
+{{- end }}

@@ -315,7 +315,24 @@ a loopback API fails its readiness probe long before metrics matter.
 {{- if and $gracePeriod (not (regexMatch "^(0|[1-9][0-9]*)$" $gracePeriod)) -}}
 {{- fail (printf "api.terminationGracePeriodSeconds must be a whole number of seconds (got %q): leave it empty for the Kubernetes default of 30" $gracePeriod) -}}
 {{- end -}}
-{{- if not .Values.auth.existingSecret -}}
+{{- if .Values.auth.autoGenerate -}}
+{{- if .Values.auth.existingSecret -}}
+{{- fail "choose auth.autoGenerate or auth.existingSecret, not both" -}}
+{{- end -}}
+{{- range $setting := list "apiKeys" "runnerRegistrationToken" "runnerApiKey" "runnerApiKeys" -}}
+{{- if not (index $.Values.auth.secretKeys $setting) -}}{{ fail (printf "auth.autoGenerate requires auth.secretKeys.%s" $setting) }}{{ end -}}
+{{- end -}}
+{{- $keys := list -}}
+{{- range $name, $value := .Values.auth.secretKeys -}}
+{{- if $value -}}
+{{- if has $value $keys -}}{{ fail "auth.autoGenerate requires distinct auth.secretKeys names" }}{{ end -}}
+{{- $keys = append $keys $value -}}
+{{- end -}}
+{{- end -}}
+{{- range $name, $value := .Values.auth.generated -}}
+{{- if and $value (ne $value "changeme") -}}{{ fail "auth.autoGenerate cannot be combined with explicit auth.generated credentials" }}{{ end -}}
+{{- end -}}
+{{- else if not .Values.auth.existingSecret -}}
 {{- range $key := list "apiKeys" "runnerRegistrationToken" "runnerApiKey" "runnerApiKeys" -}}
 {{- $stringValue := default "" (index $.Values.auth.generated $key) | toString | trim -}}
 {{- if or (eq $stringValue "") (eq (lower $stringValue) "changeme") -}}
