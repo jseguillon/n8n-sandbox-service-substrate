@@ -27,6 +27,7 @@ import (
 
 var dnsLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
 
+// tokenFile reads the projected token for each RPC so rotation needs no restart.
 type tokenFile string
 
 func (t tokenFile) GetRequestMetadata(context.Context, ...string) (map[string]string, error) {
@@ -46,6 +47,8 @@ type routerTransport struct {
 	transport *http.Transport
 }
 
+// RoundTrip uses the logical host to select an Actor on the configured router.
+// Build fresh headers so neither caller credentials nor a caller's target reach the router.
 func (t *routerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	id, ok := strings.CutPrefix(req.URL.Host, t.prefix)
 	id = strings.TrimPrefix(id, "web-")
@@ -65,6 +68,8 @@ func (t *routerTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return t.transport.RoundTrip(out)
 }
 
+// New configures token authentication for the Control API and client TLS for the router.
+// Both trust the configured CA bundle. Prepare checks the template separately.
 func New(cfg *config.Config) (rt.Runtime, error) {
 	if cfg.SandboxKinds.Has(rt.KindCode) {
 		return nil, rt.ErrCodeSandboxesUnsupported
@@ -119,6 +124,7 @@ func New(cfg *config.Config) (rt.Runtime, error) {
 	if err != nil {
 		return nil, err
 	}
+	// Read the certificate and key from one projection so a handshake uses a matching pair.
 	transport := &http.Transport{TLSClientConfig: &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12, GetClientCertificate: func(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
 		data, err := os.ReadFile(bundle) // #nosec G304 -- The operator selects this projected credential file at startup.
 		if err != nil {
@@ -127,6 +133,7 @@ func New(cfg *config.Config) (rt.Runtime, error) {
 		cert, err := tls.X509KeyPair(data, data)
 		return &cert, err
 	}}, IdleConnTimeout: 30 * time.Second, TLSHandshakeTimeout: 10 * time.Second}
+	// A stable prefix lets a restarted runner find its Actors. Leave room for the sandbox UUID.
 	prefix := fmt.Sprintf("sb-%x-", sha256.Sum256([]byte(cfg.RunnerID)))[:19] + "-"
 	return &Runtime{client: ate.NewControlClient(conn), conn: conn, space: space, template: template, previousTemplate: get("PREVIOUS_ACTOR_TEMPLATE"), total: cfg.CapacityTotal, router: &routerTransport{host: router.Host, space: space, prefix: prefix, transport: transport}, ready: make(chan struct{}), publicHosts: hosts}, nil
 }
