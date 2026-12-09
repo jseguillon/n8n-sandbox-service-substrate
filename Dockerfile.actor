@@ -1,7 +1,5 @@
-# Substrate Actor image. Keep the workspace seed outside the durable mount.
+# Install into the base sandbox workspace. ROOTFS snapshots preserve its changes.
 FROM ghcr.io/n8n-io/n8n-sandbox-service-sandbox@sha256:c8d26dc6f9b66c06f3e6b32d66a3c2d13bf595b9eb3592181d7f9ef54b4464be
 ARG WORKFLOW_SDK_VERSION=1.5.2
-RUN mv /home/user/workspace /home/user/workspace-seed \
-    && cd /home/user/workspace-seed \
-    && npm install --save-exact --no-fund --no-audit --ignore-scripts "@n8n/workflow-sdk@${WORKFLOW_SDK_VERSION}" \
-    && mkdir /home/user/workspace
+RUN cd /home/user/workspace \
+    && npm install --save-exact --no-fund --no-audit --ignore-scripts "@n8n/workflow-sdk@${WORKFLOW_SDK_VERSION}"
