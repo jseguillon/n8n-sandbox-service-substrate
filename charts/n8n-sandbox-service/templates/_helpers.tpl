@@ -32,6 +32,10 @@ Chart name and version label.
 {{- printf "%s-api" (include "n8n-sandbox-service.fullname" .) | trunc 63 | trimSuffix "-" }}
 {{- end }}
 
+{{- define "n8n-sandbox-service.caIssuerName" -}}
+{{- printf "%s-mtls-ca" .Release.Name -}}
+{{- end }}
+
 {{/*
 The API pods' ServiceAccount, or "" to leave serviceAccountName unset.
 */}}

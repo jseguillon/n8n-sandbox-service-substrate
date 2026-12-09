@@ -93,6 +93,8 @@ tls:
   # Choose how the mTLS Secrets are provided: existingSecret or certManager.
   mode: existingSecret
   certManager:
+    # Create a namespaced CA for API/runner mTLS instead of using issuerRef.
+    autoCreate: false
     issuerRef:
       name: ""
       kind: Issuer
