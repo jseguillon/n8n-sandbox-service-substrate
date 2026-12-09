@@ -25,7 +25,7 @@ export RUNNER_IMAGE="$REGISTRY/runner-substrate@$(crane digest "$REGISTRY/runner
 export ACTOR_IMAGE="$REGISTRY/workspace@$(crane digest "$REGISTRY/workspace:poc")"
 ```
 
-The Actor image contains the workspace SDK for the pinned n8n version. The template copies the image workspace into a real durable directory before the golden snapshot. A symlink in place of `/home/user/workspace` can make archive uploads fail. Don't hide the image dependencies with an empty volume.
+The Actor image contains the workspace SDK for the pinned n8n version. The SDK is installed directly in `/home/user/workspace`. The template starts the daemon without a workspace mount. Edits depend on a ROOTFS checkpoint; a volumes-only checkpoint would not preserve them.
 
 ```bash
 k create namespace n8n-runner-poc
@@ -36,7 +36,7 @@ a create atespace n8n-runner-poc
 a create access-policy -a n8n-runner-poc -f "$ex/access-policy.yaml"
 a get workers -l workload=n8n-sandbox
 envsubst '${ACTOR_IMAGE}' < "$ex/actor-template.yaml" | a create actor-template -f -
-a get actor-template workspace-rootfs-v1 -a n8n-runner-poc
+a get actor-template workspace-rootfs-v2 -a n8n-runner-poc
 ```
 
 Check for an active worker and wait for a non-empty golden tag. If your existing pool uses a different label, adjust the ActorTemplate selector before creating the template. **Add `spiffe://cluster.local/ns/n8n-runner-poc/sa/substrate-runner` to the ATE router's `--ingress-allowed-spiffe-ids`** and wait for its rollout. Preserve existing identities. The editor binding authorizes lifecycle RPCs; it does not authorize file and exec traffic through the router. This SPIFFE allowlist is cluster-wide: trust the runner as infrastructure.
@@ -90,7 +90,7 @@ Open **http://localhost:18678**. Complete owner setup and configure a model. The
    For an immutable template upgrade in the same dedicated Atespace, keep the old template and optionally set `SUBSTRATE_PREVIOUS_ACTOR_TEMPLATE` in `runner.extraEnv` to its exact name until old Actors drain. They retain their original fidelity. Only new Actors use the new template.
 4. To check a long execution, request `sleep 360` and then a unique output with `timeout: 370000`. ATE's default route deadline is five minutes. The runner can follow the **same execution ID** after a midstream disconnect. Check for one initial POST, a follow GET, and one exit result. Do not retry arbitrary commands by issuing a second POST.
 
-If the API is Ready but creates fail, check registration and template readiness. If lifecycle works but files/exec fail, check router SPIFFE authorization, CA trust and mounted cert/key. If setup repeatedly times out before a tool runs, verify the workspace mount, SDK version and npm registry access. After ATE CA rotation roll out the runner to reload its trust roots. A crashed Actor or interrupted create may need operator reconciliation; inspect the dedicated Atespace rather than deleting by prefix across the cluster.
+If the API is Ready but creates fail, check registration and template readiness. If lifecycle works but files/exec fail, check router SPIFFE authorization, CA trust and mounted cert/key. If setup repeatedly times out before a tool runs, verify the image workspace, SDK version and npm registry access. After ATE CA rotation roll out the runner to reload its trust roots. A crashed Actor or interrupted create may need operator reconciliation; inspect the dedicated Atespace rather than deleting by prefix across the cluster.
 
 **Cleanup:** delete disposable sandboxes through the authenticated sandbox-service API **before** uninstalling its Helm release. Keep PVCs, snapshots, template, router allowlist entry and CA until you have confirmed they are no longer in use. Uninstalling the Helm release does not reclaim ATE Actors, and deleting an Actor removes that workspace.
 
