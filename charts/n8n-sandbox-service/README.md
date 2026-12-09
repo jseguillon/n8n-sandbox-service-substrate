@@ -6,7 +6,7 @@ This chart deploys the n8n Sandbox Service API and, optionally, an in-cluster Do
 
 Create or provide:
 
-- An existing auth Secret, explicit `auth.generated` values, or `auth.autoGenerate=true` for a fresh, cluster-connected Helm install. Auto-generation creates three independent credentials (the API and runner share the runner API key). Helm reuses the release-owned Secret on upgrade and refuses to rotate missing credentials. Uninstall deletes a chart-owned Secret. Use `auth.existingSecret` for externally managed credentials and render-only delivery.
+- An auth Secret with API keys and runner registration tokens, or set `auth.*` values and let the chart create one.
 - TLS Secrets for the API registration server, API control client, runner registration client, and runner control server, or set `tls.mode=certManager`.
 - A Sysbox-ready node pool for `runner.isolation=sysbox` (the default). Use `runner.isolation=privileged` on clusters that cannot install sysbox.
 
