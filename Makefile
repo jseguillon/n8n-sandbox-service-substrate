@@ -116,8 +116,18 @@ docker-local: docker-api-$(ARCH) docker-runner-$(ARCH) docker-sandbox-$(ARCH)
 ## docker-arm64: Build API, runner, and sandbox images for linux/arm64.
 docker-arm64: docker-api-arm64 docker-runner-arm64 docker-sandbox-arm64
 
-## docker-amd64: Build API, Docker runner, Firecracker runner, and sandbox images for linux/amd64.
-docker-amd64: docker-api-amd64 docker-runner-amd64 docker-firecracker-runner-amd64 docker-sandbox-amd64
+## docker-amd64: Build the API, runner, sandbox and Substrate Actor images for linux/amd64.
+docker-amd64: docker-api-amd64 docker-runner-amd64 docker-firecracker-runner-amd64 docker-sandbox-amd64 docker-substrate-runner-amd64 docker-substrate-actor-amd64
+
+.PHONY: docker-substrate-runner-amd64 docker-substrate-actor-amd64
+
+## docker-substrate-runner-amd64: Build the runner that manages Substrate Actors.
+docker-substrate-runner-amd64:
+	docker buildx build -f Dockerfile.runner-substrate --platform linux/amd64 -t n8n-sandbox-service-runner-substrate:latest-amd64 --load .
+
+## docker-substrate-actor-amd64: Build the workspace image that runs inside a Substrate Actor.
+docker-substrate-actor-amd64:
+	docker buildx build -f Dockerfile.actor --platform linux/amd64 -t n8n-sandbox-service-actor:latest-amd64 --load .
 
 ## docker-api-arm64: Build the API image for linux/arm64.
 docker-api-arm64:
