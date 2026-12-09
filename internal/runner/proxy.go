@@ -29,6 +29,14 @@ type proxyTarget struct {
 	path string
 }
 
+// daemonTransport uses the runtime's transport when the daemon sits behind a router.
+func daemonTransport(rt runnerruntime.Runtime) http.RoundTripper {
+	if provider, ok := rt.(interface{ DaemonTransport() http.RoundTripper }); ok {
+		return provider.DaemonTransport()
+	}
+	return runnerruntime.NoProxyTransport
+}
+
 // ProxyHandler returns a handler that reverse-proxies requests to the sandbox daemon.
 func ProxyHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics.RunnerRecorder) http.HandlerFunc {
 	return proxyHandler(rt, cfg, rec, noBodyCap, nil)
@@ -90,7 +98,7 @@ const noBodyCap = -1
 // the delete handlers set it; see DeleteExecutionHandler for why.
 func proxyHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics.RunnerRecorder, maxBody int64, notRunning func(http.ResponseWriter)) http.HandlerFunc {
 	proxy := &httputil.ReverseProxy{
-		Transport: runnerruntime.DaemonTransport(rt),
+		Transport: daemonTransport(rt),
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			// The daemon runs in the guest and reads no request headers, so of the
 			// incoming ones it gets Content-Type alone: never the fleet X-Api-Key
