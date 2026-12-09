@@ -45,6 +45,8 @@ kubectl -n n8n-sandbox describe statefulset -l app.kubernetes.io/name=n8n-sandbo
 - `privileged` — run with `privileged: true`. Any node can run it. See below.
 - `substrate` — use `runner.substrate.image` and a dedicated ATE service identity. Enable `runner.substrate.createServiceAccount` for a new identity, or reference an existing `serviceAccountName`. The ActorTemplate must select an existing gVisor WorkerPool. Follow the [two-release walkthrough](../../docs/quickstart-substrate.md).
 
+`runner.substrate.actorImage` identifies the workspace image built from the root `Dockerfile.actor`. Its default is the local tag produced by `make docker-substrate-actor-amd64`. Push the image to a registry atelet can reach, use the digest in the ActorTemplate, and supply that same reference as `runner.substrate.actorImage` when installing the chart. The ATE API owns the template; Helm does not replace it on upgrade.
+
 The isolation-specific settings (`runtime` and `scheduling`) live in the `runner.sysbox` and `runner.privileged` subblocks. The chart reads only the subblock that matches `runner.isolation`; values in the other subblock are ignored. All other `runner.*` keys are shared between isolations.
 
 The runner resource names follow the isolation (`<release>-sysbox-runner`, `<release>-privileged-runner`). Switching isolation therefore recreates the runner StatefulSet under the other name; this is required because StatefulSet selectors are immutable.

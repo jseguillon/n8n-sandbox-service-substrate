@@ -1,4 +1,4 @@
-# Seed the durable workspace before the golden snapshot. The mount hides the image workspace.
+# Substrate Actor image. Keep the workspace seed outside the durable mount.
 FROM ghcr.io/n8n-io/n8n-sandbox-service-sandbox@sha256:c8d26dc6f9b66c06f3e6b32d66a3c2d13bf595b9eb3592181d7f9ef54b4464be
 ARG WORKFLOW_SDK_VERSION=1.5.2
 RUN mv /home/user/workspace /home/user/workspace-seed \
