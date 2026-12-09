@@ -12,7 +12,7 @@ runner:
   substrate:
     createServiceAccount: true
     atespace: n8n-runner-poc
-    actorTemplate: workspace-rootfs-v1
+    actorTemplate: workspace-rootfs-v2
     publicWebHosts: ['*']
   config: {capacityTotal: 8}
 networkPolicy:
