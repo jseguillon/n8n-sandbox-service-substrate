@@ -119,6 +119,16 @@ docker-arm64: docker-api-arm64 docker-runner-arm64 docker-sandbox-arm64 docker-c
 ## docker-amd64: Build API, Docker runner, Firecracker runner, sandbox, and code base images for linux/amd64.
 docker-amd64: docker-api-amd64 docker-runner-amd64 docker-firecracker-runner-amd64 docker-sandbox-amd64 docker-code-base-amd64
 
+.PHONY: docker-substrate-runner-amd64 docker-substrate-actor-amd64
+
+## docker-substrate-runner-amd64: Build the runner that manages Substrate Actors.
+docker-substrate-runner-amd64:
+	docker buildx build -f Dockerfile.runner-substrate --platform linux/amd64 -t n8n-sandbox-service-runner-substrate:latest-amd64 --load .
+
+## docker-substrate-actor-amd64: Build the workspace image that runs inside a Substrate Actor.
+docker-substrate-actor-amd64:
+	docker buildx build -f Dockerfile.actor --platform linux/amd64 -t n8n-sandbox-service-actor:latest-amd64 --load .
+
 ## docker-api-arm64: Build the API image for linux/arm64.
 docker-api-arm64:
 	docker buildx build -f Dockerfile.api --platform linux/arm64 -t n8n-sandbox-service-api:latest-arm64 --load .

@@ -287,6 +287,9 @@ runner:
     serviceAccountName: substrate-runner
     atespace: ""
     actorTemplate: ""
+    # Image built by make docker-substrate-actor-amd64. Publish it to a registry
+    # atelet can reach and use its digest when creating the external ActorTemplate.
+    actorImage: n8n-sandbox-service-actor:latest-amd64
     apiEndpoint: api.ate-system.svc:443
     routerUrl: https://atenet-router.ate-system.svc
     tokenAudience: api.ate-system.svc

@@ -16,7 +16,11 @@ export ATE_CLIENT_SERVICE_ACCOUNT=ate-operator  # or authenticate the CLI with y
 ex=docs/examples/substrate
 REGISTRY='<your-registry>/<project>'
 docker buildx build --platform linux/amd64 --push -t "$REGISTRY/runner-substrate:poc" -f Dockerfile.runner-substrate .
-docker buildx build --platform linux/amd64 --push -t "$REGISTRY/workspace:poc" -f "$ex/Dockerfile.actor" "$ex"
+make docker-substrate-actor-amd64
+# yq v4: select the local Actor image built by CI from the chart defaults.
+local_actor=$(helm show values charts/n8n-sandbox-service | yq -r '.runner.substrate.actorImage')
+docker tag "$local_actor" "$REGISTRY/workspace:poc"
+docker push "$REGISTRY/workspace:poc"
 export RUNNER_IMAGE="$REGISTRY/runner-substrate@$(crane digest "$REGISTRY/runner-substrate:poc")"
 export ACTOR_IMAGE="$REGISTRY/workspace@$(crane digest "$REGISTRY/workspace:poc")"
 ```
@@ -45,7 +49,8 @@ For a fresh test namespace with cert-manager installed, run `k -n n8n-runner-poc
 
 ```bash
 h upgrade --install sandbox charts/n8n-sandbox-service -n n8n-runner-poc \
-  -f "$ex/service-values.yaml" --set-string runner.substrate.image="$RUNNER_IMAGE" --wait --timeout 5m
+  -f "$ex/service-values.yaml" --set-string runner.substrate.image="$RUNNER_IMAGE" \
+  --set-string runner.substrate.actorImage="$ACTOR_IMAGE" --wait --timeout 5m
 k -n n8n-runner-poc get pods,svc
 ```
 

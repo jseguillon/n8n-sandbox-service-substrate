@@ -2,6 +2,12 @@ API service: {{ include "n8n-sandbox-service.apiName" . }} (namespace {{ .Releas
 {{- if eq .Values.dataPlane.mode "in-cluster" }}
 
 In-cluster runner ({{ .Values.runner.isolation }} isolation): StatefulSet {{ include "n8n-sandbox-service.runnerName" . }}
+{{- if eq .Values.runner.isolation "substrate" }}
+
+ActorTemplate: {{ .Values.runner.substrate.atespace }}/{{ .Values.runner.substrate.actorTemplate }}
+Workspace image for template preparation: {{ .Values.runner.substrate.actorImage }}
+The template is managed through the ATE API. Changing actorImage here does not update an existing template.
+{{- end }}
 
 If no runner pod appears, inspect the StatefulSet events:
 
