@@ -1,6 +1,9 @@
 {{- if eq .Values.tls.mode "certManager" }}
 {{- $certManager := .Values.tls.certManager -}}
 {{- $issuerRef := $certManager.issuerRef -}}
+{{- if $certManager.autoCreate -}}
+{{- $issuerRef = dict "name" (include "n8n-sandbox-service.caIssuerName" .) "kind" "Issuer" "group" "cert-manager.io" -}}
+{{- end -}}
 {{- $apiRegistration := .Values.tls.certificates.apiRegistrationServer -}}
 {{- $apiControlClient := .Values.tls.certificates.apiControlClient -}}
 {{- $runnerRegistration := .Values.tls.certificates.runnerRegistrationClient -}}

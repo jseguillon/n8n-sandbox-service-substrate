@@ -2,7 +2,8 @@ fullnameOverride: sandbox
 auth: {autoGenerate: true}
 tls:
   mode: certManager
-  certManager: {issuerRef: {name: sandbox-ca, kind: Issuer, group: cert-manager.io}}
+  certManager:
+    autoCreate: true
 api:
   persistence: {enabled: true, size: 2Gi}
   config: {idleStopAfter: 5m, idleSweepInterval: 30s}

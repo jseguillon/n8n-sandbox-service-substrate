@@ -43,9 +43,7 @@ Check for an active worker and wait for a non-empty golden tag. If your existing
 
 ## 2. Install sandbox-service
 
-Provide a namespaced cert-manager CA `Issuer` named `sandbox-ca` in `n8n-runner-poc`, or supply the four existing TLS Secrets described in [mTLS configuration](cert-manager-k8s.md). Use a separate CA for the API/runner link. The example uses projected ATE trust and identity files for the runner/ATE link.
-
-For a fresh test namespace with cert-manager installed, run `k -n n8n-runner-poc create -f "$ex/poc-issuer.yaml"`, then `k -n n8n-runner-poc wait issuer/sandbox-ca --for=condition=Ready --timeout=90s`.
+The API and runner use mutual TLS. With cert-manager already installed, the example values set `tls.certManager.autoCreate: true`: Helm provisions a namespaced CA issuer as part of the service release. For an existing installation, keep its CA by setting `autoCreate: false` and `tls.certManager.issuerRef` to its name, kind (`Issuer` or `ClusterIssuer`), and group. See the [chart options](../charts/n8n-sandbox-service/README.md#cert-manager) or [provide existing TLS Secrets](cert-manager-k8s.md).
 
 ```bash
 h upgrade --install sandbox charts/n8n-sandbox-service -n n8n-runner-poc \

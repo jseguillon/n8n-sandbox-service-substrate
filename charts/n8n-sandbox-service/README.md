@@ -287,7 +287,20 @@ tls:
       group: cert-manager.io
 ```
 
-This renders four `Certificate` resources:
+For a fresh installation, you can have cert-manager create a private CA in the release namespace instead. Leave `issuerRef.name` empty:
+
+```yaml
+tls:
+  mode: certManager
+  certManager:
+    autoCreate: true
+```
+
+Helm creates a self-signed bootstrap `Issuer`, a CA `Certificate`, and a CA `Issuer` named `<release>-mtls-ca`. cert-manager must already be installed. Only leaf credentials are mounted in the workloads. Protect and back up the CA Secret; changing issuers or recreating a CA requires a coordinated trust rotation. To keep an existing issuer, leave `autoCreate: false` (the default) and use `issuerRef` as above. The `existingSecret` TLS mode needs no cert-manager resources.
+
+Keep `autoCreate` enabled for the lifetime of a chart-owned CA. Disabling it removes the issuer and CA Certificate. To switch, migrate trust to a separately managed issuer first. Before reinstalling, verify the provenance of any retained CA Secret with the release's name.
+
+For an in-cluster runner, either cert-manager option issues four leaf `Certificate` resources:
 
 - API registration server certificate with `server auth`.
 - API control client certificate with `client auth`.
