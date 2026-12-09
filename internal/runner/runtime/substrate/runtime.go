@@ -20,6 +20,7 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+// Runtime manages general sandboxes as Actors in one Atespace. ATE holds their state.
 type Runtime struct {
 	client           ate.ControlClient
 	conn             *grpc.ClientConn
@@ -28,7 +29,7 @@ type Runtime struct {
 	total            int32
 	router           *routerTransport
 	ready            chan struct{}
-	creates          sync.Mutex
+	creates          sync.Mutex // Keep concurrent creates from claiming the same capacity slot.
 	publicHosts      []string
 }
 
@@ -42,6 +43,9 @@ func (r *Runtime) ref(id string) (*ate.ObjectRef, error) {
 	}
 	return &ate.ObjectRef{Atespace: r.space, Name: r.router.prefix + id}, nil
 }
+
+// Prepare waits for a golden ROOTFS snapshot before the runner accepts creates.
+// ROOTFS preserves writes across a stop without restoring running processes.
 func (r *Runtime) Prepare(ctx context.Context) {
 	for ctx.Err() == nil {
 		probe, cancel := context.WithTimeout(ctx, 10*time.Second)
@@ -59,7 +63,11 @@ func (r *Runtime) Prepare(ctx context.Context) {
 		}
 	}
 }
+
+// ReadyCh closes when Prepare first finds a usable template.
 func (r *Runtime) ReadyCh() <-chan struct{} { return r.ready }
+
+// Ready reports startup readiness. It does not probe ATE on each request.
 func (r *Runtime) Ready(context.Context) error {
 	select {
 	case <-r.ready:
@@ -68,11 +76,17 @@ func (r *Runtime) Ready(context.Context) error {
 		return errors.New("substrate template not ready")
 	}
 }
+
+// Shutdown closes the runner's connections. Actors outlive the runner process.
 func (r *Runtime) Shutdown(context.Context) {
 	r.router.transport.CloseIdleConnections()
 	_ = r.conn.Close()
 }
+
+// DaemonTransport routes logical Actor URLs through the authenticated ATE router.
 func (r *Runtime) DaemonTransport() http.RoundTripper { return r.router }
+
+// Capacity counts this runner's Actors. Suspended Actors still occupy a slot.
 func (r *Runtime) Capacity(ctx context.Context) (rt.Capacity, error) {
 	cap := rt.Capacity{Total: r.total}
 	q := &ate.ListActorsRequest{Atespace: r.space, Options: &ate.ListOptions{PageSize: 100}}
@@ -98,6 +112,9 @@ func (r *Runtime) Capacity(ctx context.Context) (rt.Capacity, error) {
 func (r *Runtime) acceptsTemplate(ref *ate.ObjectRef) bool {
 	return proto.Equal(ref, r.templateRef()) || (r.previousTemplate != "" && ref.GetAtespace() == r.space && ref.GetName() == r.previousTemplate)
 }
+
+// get tries both egress-specific names because callers know only the sandbox UUID.
+// On success ref names the Actor to use for the next RPC.
 func (r *Runtime) get(ctx context.Context, ref *ate.ObjectRef) (*ate.Actor, error) {
 	a, err := r.client.GetActor(ctx, &ate.GetActorRequest{Actor: ref})
 	if status.Code(err) == codes.NotFound {
@@ -125,6 +142,9 @@ func rules(hosts []string) []*ate.EgressRule {
 		{TlsPassthrough: &ate.TlsPassthroughRule{Hostnames: hosts, Ports: tlsPorts}},
 	}
 }
+
+// CreateSandbox reserves the UUID and capacity before it starts a new Actor.
+// An existing Actor is not proof that the caller owns its workspace.
 func (r *Runtime) CreateSandbox(ctx context.Context, id string, opts *rt.CreateOptions) (*rt.SandboxInfo, error) {
 	ref, err := r.ref(id)
 	if err != nil {
@@ -168,6 +188,7 @@ func (r *Runtime) CreateSandbox(ctx context.Context, id string, opts *rt.CreateO
 	if err != nil {
 		return nil, err
 	}
+	// Set the Actor's policy before resume, even when offline mode needs zero rules.
 	policy := &ate.EgressPolicy{Metadata: &ate.ResourceMetadata{Atespace: r.space, Name: "default"}}
 	if public {
 		policy.Rules = rules(r.publicHosts)
@@ -178,6 +199,7 @@ func (r *Runtime) CreateSandbox(ctx context.Context, id string, opts *rt.CreateO
 	}
 	if err != nil {
 		{
+			// The create context may have expired after ATE allocated the Actor.
 			rollback, cancel := context.WithTimeout(context.WithoutCancel(ctx), rt.TransitionBudget)
 			defer cancel()
 			if cleanup := r.remove(rollback, ref, a); cleanup != nil {
@@ -188,6 +210,8 @@ func (r *Runtime) CreateSandbox(ctx context.Context, id string, opts *rt.CreateO
 	}
 	return &rt.SandboxInfo{ID: id, Name: ref.Name}, nil
 }
+
+// GetSandboxInfo resolves the Actor name without waking a stopped sandbox.
 func (r *Runtime) GetSandboxInfo(ctx context.Context, id string) (*rt.SandboxInfo, error) {
 	ref, err := r.ref(id)
 	if err != nil {
@@ -199,6 +223,8 @@ func (r *Runtime) GetSandboxInfo(ctx context.Context, id string) (*rt.SandboxInf
 	}
 	return &rt.SandboxInfo{ID: id, Name: ref.Name}, nil
 }
+
+// DaemonURL returns a logical URL for the runner proxy. A stopped Actor must wake first.
 func (r *Runtime) DaemonURL(ctx context.Context, id string) (string, error) {
 	ref, err := r.ref(id)
 	if err != nil {
@@ -213,6 +239,9 @@ func (r *Runtime) DaemonURL(ctx context.Context, id string) (string, error) {
 	}
 	return "https://" + ref.Name, nil
 }
+
+// EnsureSandboxRunning resumes the Actor. Recovery from a crash needs an operator
+// because reverting to a snapshot can discard workspace writes.
 func (r *Runtime) EnsureSandboxRunning(ctx context.Context, id string) (rt.WakeResult, error) {
 	ref, err := r.ref(id)
 	if err != nil {
@@ -228,6 +257,9 @@ func (r *Runtime) EnsureSandboxRunning(ctx context.Context, id string) (rt.WakeR
 	_, err = r.client.ResumeActor(ctx, &ate.ResumeActorRequest{Actor: ref})
 	return rt.WakeResult{}, err
 }
+
+// StopSandbox waits for the local checkpoint. ATE uploads it to durable storage
+// in the background, so a stopped Actor can still have a pending upload.
 func (r *Runtime) StopSandbox(ctx context.Context, id string) error {
 	ref, err := r.ref(id)
 	if err != nil {
@@ -243,6 +275,8 @@ func (r *Runtime) StopSandbox(ctx context.Context, id string) error {
 	_, err = r.client.SuspendActor(ctx, &ate.SuspendActorRequest{Actor: ref, Options: &ate.SuspendOptions{Mode: ate.DurabilityMode_DURABILITY_MODE_ASYNCHRONOUS}})
 	return err
 }
+
+// remove sends the observed UID as a delete precondition in case the name was reused.
 func (r *Runtime) remove(ctx context.Context, ref *ate.ObjectRef, a *ate.Actor) error {
 	if a.GetMetadata().GetUid() == "" {
 		return fmt.Errorf("missing Actor UID for %s", ref.Name)
@@ -250,6 +284,8 @@ func (r *Runtime) remove(ctx context.Context, ref *ate.ObjectRef, a *ate.Actor) 
 	_, err := r.client.DeleteActor(ctx, &ate.DeleteActorRequest{Actor: ref, Options: &ate.DeleteOptions{Uid: a.GetMetadata().GetUid()}})
 	return err
 }
+
+// DeleteSandbox bounds both lookup and deletion when the caller has no deadline.
 func (r *Runtime) DeleteSandbox(ctx context.Context, id string) error {
 	ctx, cancel := context.WithTimeout(ctx, rt.TransitionBudget)
 	defer cancel()
