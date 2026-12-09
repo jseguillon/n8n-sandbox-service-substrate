@@ -441,6 +441,18 @@ render --set monitoring.serviceMonitor.enabled=true \
 render "${api_only[@]}" --set api.config.metricsListenAddr=null \
 	--show-only templates/configmap.yaml | grep 'SANDBOX_API_METRICS_LISTEN_ADDR: ""' >/dev/null
 
+echo "==> private CA creation is optional and separate from the leaf credentials"
+auto_ca=(--set tls.mode=certManager --set tls.certManager.autoCreate=true)
+issuer=$(render "${auto_ca[@]}" --show-only templates/namespace-issuer.yaml)
+test "$(grep -c '^kind: Issuer$' <<<"$issuer")" = 2
+grep -q '^  isCA: true$' <<<"$issuer"
+leaves=$(render "${auto_ca[@]}" --show-only templates/cert-manager.yaml)
+test "$(grep -c '^    name: \"n8n-sandbox-service-mtls-ca\"$' <<<"$leaves")" = 4
+must_fail 'requires tls.mode=certManager' --set tls.certManager.autoCreate=true
+must_fail 'not both' "${auto_ca[@]}" --set tls.certManager.issuerRef.name=existing
+must_fail 'must not share' "${auto_ca[@]}" --set-string 'tls.certificates.apiControlClient.secretName=n8n-sandbox-service-mtls-ca '
+must_fail 'must not serve' "${auto_ca[@]}" --set api.ingress.enabled=true --set 'api.ingress.tls[0].secretName=n8n-sandbox-service-mtls-ca'
+
 echo "==> the runner scrape verifies TLS by default"
 # The default must pin serverName to a name the runner certificate actually
 # carries, or the scrape fails to verify. Compare against the issued SANs
