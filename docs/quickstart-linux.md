@@ -6,7 +6,7 @@ Deploy the API and a Docker runner on one Linux host, with [sysbox-runc](https:/
 
 - Docker >= 24.
 - A distribution sysbox supports: Ubuntu 18–24 or Debian 10–11 on amd64/arm64 with kernel > 5.19; other distributions need sysbox built from source (see the [compatibility matrix](https://github.com/nestybox/sysbox/blob/master/docs/distro-compat.md)).
-- Not an immutable-rootfs distribution (Talos, Bottlerocket, Flatcar, Fedora CoreOS): sysbox must write to the node filesystem. On Kubernetes, use the chart's [privileged isolation](quickstart-k8s.md#immutable-rootfs-distributions-privileged-isolation) there.
+- Not an immutable-rootfs distribution (Talos, Bottlerocket, Flatcar, Fedora CoreOS): sysbox must write to the node filesystem. On Kubernetes, use the chart's [privileged isolation](quickstart-k8s-sysbox.md#immutable-rootfs-distributions-privileged-isolation) there.
 
 ## Install sysbox
 

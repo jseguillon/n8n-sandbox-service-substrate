@@ -1,0 +1,8 @@
+# ATE access policy for the runner's ServiceAccount. Apply it in the chosen Atespace.
+# This grants lifecycle access; authorize the same identity separately on the ATE router.
+metadata:
+  name: default
+bindings:
+  - role: editor
+    members:
+      - 'user:system:serviceaccount:${SERVICE_NS}:${RUNNER_SA}'

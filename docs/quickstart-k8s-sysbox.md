@@ -1,4 +1,4 @@
-# Quickstart: Kubernetes
+# Quickstart: Sysbox on Kubernetes
 
 This guide covers running the n8n Sandbox Service with an in-cluster Sysbox runner.
 
