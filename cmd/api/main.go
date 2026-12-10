@@ -22,6 +22,7 @@ import (
 	"github.com/n8n-io/sandbox-service/internal/api/grpc/pb"
 	"github.com/n8n-io/sandbox-service/internal/api/registry"
 	"github.com/n8n-io/sandbox-service/internal/api/store"
+	"github.com/n8n-io/sandbox-service/internal/api/substratebootstrap"
 	"github.com/n8n-io/sandbox-service/internal/api/volumestore"
 	"github.com/n8n-io/sandbox-service/internal/grpctls"
 	"github.com/n8n-io/sandbox-service/internal/metrics"
@@ -35,6 +36,15 @@ func main() {
 	logLevel.Set(slog.LevelInfo)
 	logger := slog.New(obs.TraceHandler(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: &logLevel})))
 	slog.SetDefault(logger)
+	if len(os.Args) == 2 && os.Args[1] == "bootstrap-substrate" {
+		ctx, cancel := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
+		defer cancel()
+		if err := substratebootstrap.Run(ctx); err != nil {
+			slog.Error("Substrate bootstrap failed", "error", err)
+			os.Exit(1)
+		}
+		return
+	}
 
 	cfg, err := config.LoadAPI()
 	if err != nil {

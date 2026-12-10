@@ -32,6 +32,15 @@ Chart name and version label.
 {{- printf "%s-api" (include "n8n-sandbox-service.fullname" .) | trunc 63 | trimSuffix "-" }}
 {{- end }}
 
+{{- define "n8n-sandbox-service.substrateTemplateSettings" -}}
+{{- $bootstrap := mergeOverwrite (dict "cpuMillicores" 1000 "memoryMiB" 512 "workerSelector" (dict)) (.Values.api.substrateBootstrap | default dict) -}}
+{{- dict
+  "ACTOR_IMAGE" .Values.runner.substrate.actorImage
+  "WORKER_LABELS" (toJson (required "set api.substrateBootstrap.workerSelector.matchLabels" $bootstrap.workerSelector.matchLabels))
+  "CPU_MILLICORES" (include "n8n-sandbox-service.scalarString" $bootstrap.cpuMillicores)
+  "MEMORY_MIB" (include "n8n-sandbox-service.scalarString" $bootstrap.memoryMiB) | toJson -}}
+{{- end }}
+
 {{- define "n8n-sandbox-service.caIssuerName" -}}
 {{- printf "%s-mtls-ca" .Release.Name -}}
 {{- end }}

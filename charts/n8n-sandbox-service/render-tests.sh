@@ -65,6 +65,23 @@ must_fail 'choose auth.autoGenerate or auth.existingSecret' --set auth.autoGener
 must_fail 'distinct auth.secretKeys names' --set auth.existingSecret= --set auth.autoGenerate=true --set auth.secretKeys.runnerApiKey=api-keys
 must_fail 'cannot read the generated auth Secret' --is-upgrade --set auth.existingSecret= --set auth.autoGenerate=true
 
+digest=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+bootstrap=("${substrate[@]}"
+	--set api.substrateBootstrap.enabled=true
+	--set api.substrateBootstrap.existingSecret=owner-token
+	--set api.substrateBootstrap.workerSelector.matchLabels.workload=demo
+	--set api.substrateBootstrap.cpuMillicores=750
+	--set-string "runner.substrate.actorImage=registry.example.org/workspace@sha256:$digest")
+must_fail 'pin the API image' "${bootstrap[@]}"
+bootstrap+=(--set-string "api.image.tag=test@sha256:$digest")
+render "${bootstrap[@]}" --show-only templates/substrate-bootstrap.yaml | grep 'name: SANDBOX_API_SUBSTRATE_CPU_MILLICORES' >/dev/null
+render "${bootstrap[@]}" --show-only templates/configmap.yaml | grep 'SUBSTRATE_CPU_MILLICORES: "750"' >/dev/null
+api=$(render "${bootstrap[@]}" --show-only templates/api-deployment.yaml)
+if grep -q 'owner-token' <<<"$api"; then
+	echo 'API Deployment must not mount the bootstrap token' >&2
+	exit 1
+fi
+
 echo "==> runner capacity must be a whole number"
 for bad in -5 abc 1.5; do
 	must_fail "runner.config.capacityTotal must be a whole number" --set "runner.config.capacityTotal=$bad"

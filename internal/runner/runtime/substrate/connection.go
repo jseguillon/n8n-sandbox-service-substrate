@@ -23,6 +23,7 @@ import (
 
 	"github.com/n8n-io/sandbox-service/internal/runner/config"
 	rt "github.com/n8n-io/sandbox-service/internal/runner/runtime"
+	"github.com/n8n-io/sandbox-service/internal/substratetemplate"
 )
 
 var dnsLabel = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
@@ -78,6 +79,14 @@ func New(cfg *config.Config) (rt.Runtime, error) {
 	space, template := get("ATESPACE"), get("ACTOR_TEMPLATE")
 	if !dnsLabel.MatchString(space) || !dnsLabel.MatchString(template) || cfg.RunnerID == "" {
 		return nil, errors.New("set a Substrate Atespace, ActorTemplate and stable runner ID")
+	}
+	var expected *ate.ActorTemplate
+	if get("VERIFY_MANAGED_TEMPLATE") == "true" {
+		var err error
+		expected, err = substratetemplate.FromSettings(get)
+		if err != nil {
+			return nil, fmt.Errorf("load managed ActorTemplate configuration: %w", err)
+		}
 	}
 	endpoint := get("API_ENDPOINT")
 	var hosts []string
@@ -135,5 +144,5 @@ func New(cfg *config.Config) (rt.Runtime, error) {
 	}}, IdleConnTimeout: 30 * time.Second, TLSHandshakeTimeout: 10 * time.Second}
 	// A stable prefix lets a restarted runner find its Actors. Leave room for the sandbox UUID.
 	prefix := fmt.Sprintf("sb-%x-", sha256.Sum256([]byte(cfg.RunnerID)))[:19] + "-"
-	return &Runtime{client: ate.NewControlClient(conn), conn: conn, space: space, template: template, previousTemplate: get("PREVIOUS_ACTOR_TEMPLATE"), total: cfg.CapacityTotal, router: &routerTransport{host: router.Host, space: space, prefix: prefix, transport: transport}, ready: make(chan struct{}), publicHosts: hosts}, nil
+	return &Runtime{client: ate.NewControlClient(conn), conn: conn, space: space, template: template, expectedTemplate: expected, previousTemplate: get("PREVIOUS_ACTOR_TEMPLATE"), total: cfg.CapacityTotal, router: &routerTransport{host: router.Host, space: space, prefix: prefix, transport: transport}, ready: make(chan struct{}), publicHosts: hosts}, nil
 }

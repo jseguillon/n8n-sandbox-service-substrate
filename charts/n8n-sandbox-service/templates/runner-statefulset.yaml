@@ -28,7 +28,11 @@ spec:
       {{- if or $substrate .Values.podAnnotations $runner.podAnnotations }}
       annotations:
         {{- if $substrate }}
-        checksum/substrate-config: {{ omit $runner.substrate "createServiceAccount" "actorImage" | toJson | sha256sum }}
+        {{- $config := omit $runner.substrate "createServiceAccount" "actorImage" }}
+        {{- if (default dict .Values.api.substrateBootstrap).enabled }}
+        {{- $_ := set $config "managedTemplate" (include "n8n-sandbox-service.substrateTemplateSettings" .) }}
+        {{- end }}
+        checksum/substrate-config: {{ $config | toJson | sha256sum }}
         {{- end }}
         {{- with .Values.podAnnotations }}
         {{- toYaml . | nindent 8 }}

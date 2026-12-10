@@ -50,6 +50,12 @@ data:
   SUBSTRATE_CA_FILE: /run/substrate/ca.crt
   SUBSTRATE_TOKEN_FILE: /run/substrate/token
   SUBSTRATE_ROUTER_CREDENTIAL_FILE: /run/substrate/bundle.pem
+  {{- if (default dict .Values.api.substrateBootstrap).enabled }}
+  SUBSTRATE_VERIFY_MANAGED_TEMPLATE: "true"
+  {{- range $name, $value := include "n8n-sandbox-service.substrateTemplateSettings" . | fromJson }}
+  SUBSTRATE_{{ $name }}: {{ $value | quote }}
+  {{- end }}
+  {{- end }}
   {{- else }}
   SANDBOX_RUNNER_DOCKER_SANDBOX_IMAGE: {{ include "n8n-sandbox-service.sandboxImage" . | quote }}
   SANDBOX_RUNNER_DOCKER_HOST: {{ $runner.config.dockerHost | quote }}

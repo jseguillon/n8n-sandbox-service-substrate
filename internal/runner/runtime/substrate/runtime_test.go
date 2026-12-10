@@ -13,6 +13,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 )
 
 const testID = "550e8400-e29b-41d4-a716-446655440000"
@@ -23,6 +24,30 @@ type recordingControl struct {
 	policyErr        error
 	policy           *ate.EgressPolicy
 	resumed, deleted bool
+}
+
+type templateControl struct {
+	recordingControl
+	template *ate.ActorTemplate
+}
+
+func (c *templateControl) GetActorTemplate(context.Context, *ate.GetActorTemplateRequest, ...grpc.CallOption) (*ate.ActorTemplate, error) {
+	return c.template, nil
+}
+
+func TestCreateRefusesManagedTemplateDrift(t *testing.T) {
+	expected := &ate.ActorTemplate{
+		Metadata:  &ate.ResourceMetadata{Atespace: "test", Name: "golden"},
+		Resources: &ate.ResourceRequirements{Limits: &ate.Resources{CpuMillicores: 1000}},
+	}
+	actual := proto.CloneOf(expected)
+	actual.Resources.Limits.CpuMillicores = 2000
+	c := &templateControl{template: actual}
+	r := Runtime{client: c, router: &routerTransport{prefix: "sb-"}, space: "test", template: "golden", expectedTemplate: expected}
+	_, err := r.CreateSandbox(t.Context(), testID, &rt.CreateOptions{Egress: rt.EgressNone})
+	if err == nil || !strings.Contains(err.Error(), "choose a new template name") || c.actor != nil {
+		t.Fatalf("expected template drift before allocation; got %v, actor %v", err, c.actor)
+	}
 }
 
 type suspendControl struct {

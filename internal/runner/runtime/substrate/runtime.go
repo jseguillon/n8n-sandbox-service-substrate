@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 	rt "github.com/n8n-io/sandbox-service/internal/runner/runtime"
+	"github.com/n8n-io/sandbox-service/internal/substratetemplate"
 	ate "go.ate.dev/substrate/api/ateapi/v1"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
@@ -25,7 +26,8 @@ type Runtime struct {
 	client           ate.ControlClient
 	conn             *grpc.ClientConn
 	space, template  string
-	previousTemplate string // Existing Actors only, during an immutable template upgrade.
+	previousTemplate string             // Existing Actors only, during an immutable template upgrade.
+	expectedTemplate *ate.ActorTemplate // Managed template configuration, or nil for an operator-supplied template.
 	total            int32
 	router           *routerTransport
 	ready            chan struct{}
@@ -49,9 +51,9 @@ func (r *Runtime) ref(id string) (*ate.ObjectRef, error) {
 func (r *Runtime) Prepare(ctx context.Context) {
 	for ctx.Err() == nil {
 		probe, cancel := context.WithTimeout(ctx, 10*time.Second)
-		t, err := r.client.GetActorTemplate(probe, &ate.GetActorTemplateRequest{ActorTemplate: r.templateRef()})
+		err := r.checkTemplate(probe)
 		cancel()
-		if err == nil && t.GetSnapshotConfig().GetPreferredFidelity() == ate.SnapshotFidelity_SNAPSHOT_FIDELITY_ROOTFS && t.GetStatus().GetGoldenSnapshotStatus().GetGoldenTag().GetName() != "" {
+		if err == nil {
 			close(r.ready)
 			return
 		}
@@ -62,6 +64,20 @@ func (r *Runtime) Prepare(ctx context.Context) {
 		case <-time.After(5 * time.Second):
 		}
 	}
+}
+
+func (r *Runtime) checkTemplate(ctx context.Context) error {
+	template, err := r.client.GetActorTemplate(ctx, &ate.GetActorTemplateRequest{ActorTemplate: r.templateRef()})
+	if err != nil {
+		return err
+	}
+	if r.expectedTemplate != nil && !substratetemplate.Matches(template, r.expectedTemplate) {
+		return fmt.Errorf("ActorTemplate %s differs from the managed configuration; choose a new template name", r.template)
+	}
+	if template.GetSnapshotConfig().GetPreferredFidelity() != ate.SnapshotFidelity_SNAPSHOT_FIDELITY_ROOTFS || template.GetStatus().GetGoldenSnapshotStatus().GetGoldenTag().GetName() == "" {
+		return fmt.Errorf("ActorTemplate %s needs a golden ROOTFS snapshot", r.template)
+	}
+	return nil
 }
 
 // ReadyCh closes when Prepare first finds a usable template.
@@ -181,6 +197,12 @@ func (r *Runtime) CreateSandbox(ctx context.Context, id string, opts *rt.CreateO
 			}
 			if c.Used >= c.Total {
 				return nil, rt.ErrCapacityExhausted
+			}
+		}
+		// Detect a template replaced by an operator since the runner became ready.
+		if r.expectedTemplate != nil {
+			if err := r.checkTemplate(ctx); err != nil {
+				return nil, err
 			}
 		}
 		return r.client.CreateActor(ctx, &ate.CreateActorRequest{Actor: &ate.Actor{Metadata: &ate.ResourceMetadata{Atespace: r.space, Name: ref.Name}, ActorTemplate: r.templateRef()}})

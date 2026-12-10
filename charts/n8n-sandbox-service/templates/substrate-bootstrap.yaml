@@ -1,0 +1,96 @@
+{{- $bootstrap := .Values.api.substrateBootstrap | default dict }}
+{{- if $bootstrap.enabled }}
+{{- if not (and (eq .Values.dataPlane.mode "in-cluster") (eq .Values.runner.isolation "substrate")) }}
+{{- fail "api.substrateBootstrap.enabled requires an in-cluster Substrate runner" }}
+{{- end }}
+{{- $runner := .Values.runner.substrate }}
+{{- $image := printf "%s:%s" .Values.api.image.repository (.Values.api.image.tag | default .Chart.AppVersion) }}
+{{- if not (regexMatch `^[^[:space:]@]+@sha256:[a-f0-9]{64}$` $image) }}
+{{- fail "pin the API image by SHA-256 digest when Substrate bootstrap mounts an owner token" }}
+{{- end }}
+{{- $token := required "set api.substrateBootstrap.existingSecret" $bootstrap.existingSecret }}
+{{- $settings := include "n8n-sandbox-service.substrateTemplateSettings" . | fromJson }}
+{{- $env := merge $settings (dict
+  "ATESPACE" (required "set runner.substrate.atespace" $runner.atespace)
+  "ACTOR_TEMPLATE" (required "set runner.substrate.actorTemplate" $runner.actorTemplate)
+  "API_ENDPOINT" $runner.apiEndpoint
+  "ROUTER_URL" $runner.routerUrl
+  "RUNNER_NAMESPACE" .Release.Namespace
+  "RUNNER_SERVICE_ACCOUNT" (required "set runner.substrate.serviceAccountName" $runner.serviceAccountName)
+  "CA_FILE" "/run/substrate/ca.crt"
+  "BOOTSTRAP_TOKEN_FILE" "/run/bootstrap/token"
+  "RUNNER_TOKEN_FILE" "/run/substrate/token"
+  "ROUTER_CREDENTIAL_FILE" "/run/substrate/bundle.pem") }}
+{{- if not (regexMatch `^[^[:space:]@]+@sha256:[a-f0-9]{64}$` $runner.actorImage) }}
+{{- fail "runner.substrate.actorImage must be pinned by digest for bootstrap" }}
+{{- end }}
+{{- range $setting := list "CPU_MILLICORES" "MEMORY_MIB" }}
+{{- if not (regexMatch `^[1-9][0-9]*$` (index $env $setting)) }}
+{{- fail (printf "Substrate bootstrap %s must be a positive integer" $setting) }}
+{{- end }}
+{{- end }}
+{{- $hash := list $env $image $token $runner.tokenAudience $bootstrap.revision .Values.imagePullSecrets .Values.api.image.pullPolicy | toJson | sha256sum | trunc 12 }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ printf "%s-ate-%s" (include "n8n-sandbox-service.fullname" . | trunc 46 | trimSuffix "-") $hash }}
+  labels:
+    {{- include "n8n-sandbox-service.labels" . | nindent 4 }}
+    app.kubernetes.io/component: substrate-bootstrap
+spec:
+  activeDeadlineSeconds: 540
+  backoffLimit: 0
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/instance: {{ .Release.Name | quote }}
+        app.kubernetes.io/component: substrate-bootstrap
+    spec:
+      serviceAccountName: {{ $runner.serviceAccountName | quote }}
+      automountServiceAccountToken: false
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 100
+        runAsGroup: 101
+        fsGroup: 101
+        seccompProfile:
+          type: RuntimeDefault
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: bootstrap
+          image: {{ $image | quote }}
+          imagePullPolicy: {{ .Values.api.image.pullPolicy }}
+          args: [bootstrap-substrate]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          env:
+            {{- range $name, $value := $env }}
+            - name: SANDBOX_API_SUBSTRATE_{{ $name }}
+              value: {{ $value | quote }}
+            {{- end }}
+          volumeMounts:
+            - {name: bootstrap-token, mountPath: /run/bootstrap, readOnly: true}
+            - {name: runner-identity, mountPath: /run/substrate, readOnly: true}
+      volumes:
+        - name: bootstrap-token
+          secret:
+            secretName: {{ $token | quote }}
+            items:
+              - {key: token, path: token}
+        - name: runner-identity
+          projected:
+            sources:
+              - serviceAccountToken: {audience: {{ $runner.tokenAudience | quote }}, expirationSeconds: 3600, path: token}
+              - clusterTrustBundle:
+                  signerName: servicedns.podcert.ate.dev/identity
+                  labelSelector: {matchLabels: {podcert.ate.dev/canarying: live}}
+                  path: ca.crt
+              - podCertificate: {signerName: podidentity.podcert.ate.dev/identity, credentialBundlePath: bundle.pem, keyType: ECDSAP256}
+{{- end }}

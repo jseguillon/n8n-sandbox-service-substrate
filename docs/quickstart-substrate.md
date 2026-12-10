@@ -58,6 +58,37 @@ With `publicWebHosts: ['*']`, **Sandbox internet access** selects one of two ATE
 
 ATE CPU and memory limits come from the template. Shared service volumes and Code-node task sandboxes are not supported by this runner. Use a dedicated API/runner fleet with consistent capabilities.
 
+### Automatic ATE provisioning
+
+As an alternative to manually creating the access policy and ActorTemplate, the API image can run `sandbox-api bootstrap-substrate` in an ordinary Helm-managed Job. **Create the Atespace first**, and check for a matching active worker. The runner namespace still needs Control API access and the router must authorize the runner's SPIFFE ID. The chart uses the existing Substrate router by default. To use a platform-managed dedicated router, set `runner.substrate.routerUrl` to its HTTPS Service address. ATE v1.0.0 binds the ingress router's system identity on both the Control API and workers; Helm cannot deploy an independent second router identity just by creating a Deployment.
+
+Provide a short-lived ATE token in an existing Secret in the release namespace under key `token`. The credential must be authorized to create or update the target Atespace's policy and create its template. Prefer an Atespace owner; to bootstrap a space with no access policy, use an existing ATE global owner. Keep the Secret in a namespace where only trusted operators can read Secrets, create Pods, or exec into the Job. The chart mounts it only in the Job. The Job also uses the runner ServiceAccount's projected token and client certificate to verify the resulting access, including an actual `/healthz` request to a disposable offline Actor through the configured router. It deletes the probe afterward.
+
+Add these values to the sandbox-service release. Use the bootstrap-capable build of `Dockerfile.api` via `api.image` and a matching build of `Dockerfile.runner-substrate` via `runner.substrate.image`. Pin the API image by digest before mounting the bootstrap token. Replace the example image digests and worker labels:
+
+```yaml
+api:
+  image:
+    repository: registry.example.com/sandbox/api
+    tag: build@sha256:<api-image-digest>
+  substrateBootstrap:
+    enabled: true
+    existingSecret: substrate-bootstrap
+    workerSelector:
+      matchLabels:
+        workload: n8n-sandbox
+    cpuMillicores: 1000
+    memoryMiB: 512
+runner:
+  substrate:
+    image: registry.example.com/sandbox/runner-substrate@sha256:<runner-image-digest>
+    actorImage: registry.example.com/sandbox/workspace@sha256:<digest>
+```
+
+The Job uses `runner.substrate.atespace` and `actorTemplate`. Helm passes the limits as `SANDBOX_API_SUBSTRATE_CPU_MILLICORES` and `SANDBOX_API_SUBSTRATE_MEMORY_MIB` to the Job. They limit **each Actor**, not the runner Pod. The Job adds a missing runner binding without dropping other members, verifies the immutable template and waits for its golden tag. The runner checks the same template configuration before becoming ready and before each new Actor allocation. Choose a **new template name** to change the image or limits. Keep the previous template available for existing sandboxes.
+
+For synchronous install verification, add `--wait --wait-for-jobs --timeout 10m` to the Helm command. Check the `substrate-bootstrap` Job's logs if it fails. Updating the token Secret alone does not rerun a completed Job; set a new `api.substrateBootstrap.revision` to retry with a fresh token. You can remove the short-lived token Secret after completion. Uninstalling the release does not remove its ATE template, policy or Actors.
+
 ## 3. Connect the n8n Helm release
 
 Mint a tenant-scoped key using [`POST /admin/tenants`](API.md#post-admintenants). Give n8n the tenant key, not the admin or runner secrets. For example, with `kubectl --context "$KUBECTL_CONTEXT" -n n8n-runner-poc port-forward svc/sandbox-api 18683:8080` in another terminal:

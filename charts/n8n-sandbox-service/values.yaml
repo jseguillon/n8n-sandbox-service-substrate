@@ -134,6 +134,16 @@ tls:
       dnsNames: []
 
 api:
+  # Optional ATE provisioning, using the API image in a one-shot Job.
+  substrateBootstrap:
+    enabled: false
+    existingSecret: "" # Short-lived ATE bootstrap token, under the key token.
+    workerSelector:
+      matchLabels: {}
+    cpuMillicores: 1000
+    memoryMiB: 512
+    # Change to rerun a completed Job without changing the ActorTemplate.
+    revision: ""
   replicaCount: 1
 
   # A HorizontalPodAutoscaler for the API. When enabled, it owns the replica
