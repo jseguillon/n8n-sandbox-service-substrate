@@ -1,6 +1,6 @@
 # n8n Sandbox Service Helm Chart
 
-This chart deploys the n8n Sandbox Service API and, optionally, an in-cluster Docker or [Substrate runner](../../docs/quickstart-substrate.md).
+This chart deploys the n8n Sandbox Service API and, optionally, an in-cluster Docker or [Substrate runner](../../docs/quickstart-k8s-agent-substrate.md).
 
 ## Install
 
@@ -43,9 +43,9 @@ kubectl -n n8n-sandbox describe statefulset -l app.kubernetes.io/name=n8n-sandbo
 
 - `sysbox` (default) — run under the `sysbox-runc` RuntimeClass. Needs sysbox installed on the nodes. Recommended.
 - `privileged` — run with `privileged: true`. Any node can run it. See below.
-- `substrate` — use `runner.substrate.image` and a dedicated ATE service identity. Enable `runner.substrate.createServiceAccount` for a new identity, or reference an existing `serviceAccountName`. The ActorTemplate must select an existing gVisor WorkerPool. Follow the [two-release walkthrough](../../docs/quickstart-substrate.md).
+- `substrate` — use `runner.substrate.image` and a dedicated ATE service identity. Enable `runner.substrate.createServiceAccount` for a new identity, or reference an existing `serviceAccountName`. The ActorTemplate must select an existing gVisor WorkerPool. Follow the [two-release walkthrough](../../docs/quickstart-k8s-agent-substrate.md).
 
-`runner.substrate.actorImage` identifies the workspace image built from the root `Dockerfile.actor`. Its default is the local tag produced by `make docker-substrate-actor-amd64`. Push the image to a registry atelet can reach, use the digest in the ActorTemplate, and supply that same reference as `runner.substrate.actorImage` when installing the chart. The ATE API owns the template; Helm does not replace it on upgrade.
+`runner.substrate.actorImage` records the digest-pinned workspace image used by the quickstart. If you use another workspace image, set the digest on the ActorTemplate and update this value to match. The ATE API owns the template; changing this value in Helm does not replace it.
 
 The isolation-specific settings (`runtime` and `scheduling`) live in the `runner.sysbox` and `runner.privileged` subblocks. The chart reads only the subblock that matches `runner.isolation`; values in the other subblock are ignored. All other `runner.*` keys are shared between isolations.
 

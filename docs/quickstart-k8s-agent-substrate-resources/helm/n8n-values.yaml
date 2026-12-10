@@ -1,0 +1,43 @@
+# Helm values for the 8gears n8n chart 2.1.1 (amd64 image pin).
+# Point n8n at the API Service; the tenant key must exist in the n8n namespace.
+image:
+  repository: n8nio/n8n
+  tag: '3.5.4@sha256:2d478fc87a2b675685d9ac298f890b85c3f040358acb3ef881bae38d034ea15c'
+main:
+  deploymentStrategy:
+    type: Recreate
+  persistence:
+    enabled: true
+    type: dynamic
+    size: 2Gi
+  podSecurityContext:
+    fsGroup: 1000
+    runAsNonRoot: true
+    runAsUser: 1000
+    seccompProfile:
+      type: RuntimeDefault
+  securityContext:
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+        - ALL
+  extraEnv:
+    N8N_PORT:
+      value: '5678'
+    N8N_INSTANCE_AI_ENABLED:
+      value: 'true'
+    N8N_INSTANCE_AI_SANDBOX_PROVIDER:
+      value: n8n-sandbox
+    N8N_INSTANCE_AI_SANDBOX_ENABLED:
+      value: 'true'
+    N8N_AGENTS_AI_SANDBOX_ENABLED:
+      value: 'true'
+    N8N_AGENTS_AI_SANDBOX_EGRESS_POLICY:
+      value: opt-out
+    N8N_SANDBOX_SERVICE_URL:
+      value: 'http://sandbox-api.${SERVICE_NS}.svc:8080'
+    N8N_SANDBOX_SERVICE_API_KEY:
+      valueFrom:
+        secretKeyRef:
+          name: sandbox-tenant
+          key: api-key

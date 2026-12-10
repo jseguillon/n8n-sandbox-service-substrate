@@ -1,4 +1,0 @@
-metadata: {name: default}
-bindings:
-  - role: editor
-    members: ['user:system:serviceaccount:n8n-runner-poc:substrate-runner']

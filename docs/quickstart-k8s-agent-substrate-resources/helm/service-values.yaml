@@ -1,0 +1,36 @@
+# Helm values for sandbox-service. Render the variables defined in the installation guide.
+# The fixed fullname gives the API Service and auth Secret stable names: sandbox-api and sandbox-auth.
+fullnameOverride: sandbox
+auth:
+  autoGenerate: true
+tls:
+  mode: certManager
+  certManager:
+    autoCreate: true
+api:
+  persistence:
+    enabled: true
+    size: 2Gi
+  config:
+    idleStopAfter: 5m
+    idleSweepInterval: 30s
+runner:
+  isolation: substrate
+  replicaCount: 1
+  substrate:
+    createServiceAccount: true
+    serviceAccountName: '${RUNNER_SA}'
+    atespace: '${ATESPACE}'
+    actorTemplate: '${ACTOR_TEMPLATE}'
+    publicWebHosts:
+      - '*'
+networkPolicy:
+  enabled: true
+  api:
+    httpIngressFrom:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: '${N8N_NS}'
+        podSelector:
+          matchLabels:
+            app.kubernetes.io/instance: '${N8N_RELEASE}'

@@ -6,13 +6,14 @@
 | --- | --- | --- |
 | Linux | Production, Docker runner with Sysbox isolation | [quickstart-linux.md](quickstart-linux.md) |
 | Linux + KVM | Production, Firecracker runner | [quickstart-firecracker-linux.md](quickstart-firecracker-linux.md) |
-| Kubernetes | Production cluster deployment (Helm) | [quickstart-k8s.md](quickstart-k8s.md) · [chart README](../charts/n8n-sandbox-service/README.md) |
-| Kubernetes with Agent Substrate | Run stock n8n against the Substrate runner using Helm | [quickstart-substrate.md](quickstart-substrate.md) |
+| Kubernetes | Production cluster deployment (Helm) | [quickstart-k8s-sysbox.md](quickstart-k8s-sysbox.md) · [chart README](../charts/n8n-sandbox-service/README.md) |
+| Kubernetes with Agent Substrate | Run stock n8n against the Substrate runner using Helm | [quickstart-k8s-agent-substrate.md](quickstart-k8s-agent-substrate.md) |
 | macOS | Local development, privileged containers | [quickstart-macos.md](quickstart-macos.md) |
 
 ## Reference
 
 - [Architecture](architecture.md) — components, communication, data flows, storage
+- [Substrate runner architecture](architecture-substrate.md) — Actor placement, router authentication, command routing and snapshots
 - [Security model](security-model.md) — trust boundaries, what is enforced where, non-guarantees
 - [Configuration](configuration.md) — every environment variable for API, runner and daemon; metrics; disk quotas
 - [REST API](API.md) — endpoint reference and error contract

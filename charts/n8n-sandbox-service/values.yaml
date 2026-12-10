@@ -289,9 +289,9 @@ runner:
     serviceAccountName: substrate-runner
     atespace: ""
     actorTemplate: ""
-    # Image built by make docker-substrate-actor-amd64. Publish it to a registry
-    # atelet can reach and use its digest when creating the external ActorTemplate.
-    actorImage: n8n-sandbox-service-actor:latest-amd64
+    # Workspace image used in the quickstart (n8n 3.5.4, workflow SDK 1.5.2).
+    # Informational only: the external ActorTemplate controls what atelet pulls.
+    actorImage: ghcr.io/jseguillon/n8n-sandbox-service-substrate:actor-n8n-3.5.4-sdk-1.5.2-v1@sha256:f313bc81e78afd8163d9e8f6cadd5bf8346547d2850127aa2a7945f5d4c8a1b8
     apiEndpoint: api.ate-system.svc:443
     routerUrl: https://atenet-router.ate-system.svc
     tokenAudience: api.ate-system.svc

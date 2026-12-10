@@ -1,0 +1,24 @@
+# Optional Kubernetes WorkerPool for clusters without matching gVisor workers.
+# Set the namespace, workload label, replica count and resource requests for your cluster.
+apiVersion: ate.dev/v1
+kind: WorkerPool
+metadata:
+  name: '${WORKLOAD}'
+  namespace: '${WORKER_NS}'
+  labels:
+    workload: '${WORKLOAD}'
+spec:
+  replicas: 1
+  workerImage: ghcr.io/agent-substrate/substrate/ateworker-gvisor:v1.0.0@sha256:f8987236c6256f58c4b2625e543b43f4ae4bdded6ee6821c03d966effb7c0f17
+  sandboxClasses:
+    - name: gvisor
+  template:
+    nodeSelector:
+      kubernetes.io/arch: amd64
+    resources:
+      requests:
+        cpu: '1'
+        memory: 8Gi
+      limits:
+        cpu: '4'
+        memory: 8Gi
