@@ -1,0 +1,56 @@
+name: Publish Substrate Actor Image
+
+on:
+  push:
+    branches: [feat/substrate-runner]
+    paths:
+      - Dockerfile.actor
+      - .github/workflows/publish-substrate-actor.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/feat/substrate-runner'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    env:
+      # Bump when changing the workspace build or the matching n8n version.
+      ACTOR_TAG: actor-n8n-3.5.4-sdk-1.5.2-v1
+      WORKFLOW_SDK_VERSION: '1.5.2'
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          persist-credentials: false
+
+      - name: Build and verify the Actor image
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}:$ACTOR_TAG"
+          docker buildx build --platform linux/amd64 --load -f Dockerfile.actor -t "$image" \
+            --build-arg "WORKFLOW_SDK_VERSION=$WORKFLOW_SDK_VERSION" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" .
+          docker run --rm --entrypoint sh --workdir /home/user/workspace "$image" -ec '
+            test "$(id -u)" = 1000
+            test -x /usr/local/bin/sandbox-daemon
+            node -e "require(\"@n8n/workflow-sdk\"); if (require(\"./node_modules/@n8n/workflow-sdk/package.json\").version !== process.argv[1]) process.exit(1)" "$1"
+          ' sh "$WORKFLOW_SDK_VERSION"
+          echo "ACTOR_IMAGE=$image" >> "$GITHUB_ENV"
+
+      - name: Log in to GHCR
+        uses: docker/login-action@4907a6ddec9925e35a0a9e82d7399ccc52663121 # v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Publish the tested image
+        run: |
+          docker push "$ACTOR_IMAGE"
+          digest_ref=$(docker image inspect "$ACTOR_IMAGE" --format '{{index .RepoDigests 0}}')
+          echo "$ACTOR_IMAGE@${digest_ref##*@}" >> "$GITHUB_STEP_SUMMARY"
