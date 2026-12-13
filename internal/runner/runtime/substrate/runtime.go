@@ -48,10 +48,8 @@ func (r *Runtime) ref(id string) (*ate.ObjectRef, error) {
 // ROOTFS preserves writes across a stop without restoring running processes.
 func (r *Runtime) Prepare(ctx context.Context) {
 	for ctx.Err() == nil {
-		probe, cancel := context.WithTimeout(ctx, 10*time.Second)
-		t, err := r.client.GetActorTemplate(probe, &ate.GetActorTemplateRequest{ActorTemplate: r.templateRef()})
-		cancel()
-		if err == nil && t.GetSnapshotConfig().GetPreferredFidelity() == ate.SnapshotFidelity_SNAPSHOT_FIDELITY_ROOTFS && t.GetStatus().GetGoldenSnapshotStatus().GetGoldenTag().GetName() != "" {
+		err := r.checkTemplate(ctx)
+		if err == nil {
 			close(r.ready)
 			return
 		}
@@ -67,14 +65,27 @@ func (r *Runtime) Prepare(ctx context.Context) {
 // ReadyCh closes when Prepare first finds a usable template.
 func (r *Runtime) ReadyCh() <-chan struct{} { return r.ready }
 
-// Ready reports startup readiness. It does not probe ATE on each request.
-func (r *Runtime) Ready(context.Context) error {
+// Ready also checks that ATE can still serve the template after startup.
+func (r *Runtime) Ready(ctx context.Context) error {
 	select {
 	case <-r.ready:
-		return nil
+		return r.checkTemplate(ctx)
 	default:
 		return errors.New("substrate template not ready")
 	}
+}
+
+func (r *Runtime) checkTemplate(ctx context.Context) error {
+	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	t, err := r.client.GetActorTemplate(ctx, &ate.GetActorTemplateRequest{ActorTemplate: r.templateRef()})
+	if err != nil {
+		return err
+	}
+	if t.GetSnapshotConfig().GetPreferredFidelity() != ate.SnapshotFidelity_SNAPSHOT_FIDELITY_ROOTFS || t.GetStatus().GetGoldenSnapshotStatus().GetGoldenTag().GetName() == "" {
+		return errors.New("substrate template requires a golden ROOTFS snapshot")
+	}
+	return nil
 }
 
 // Shutdown closes the runner's connections. Actors outlive the runner process.

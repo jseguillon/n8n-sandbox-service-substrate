@@ -133,26 +133,7 @@ func connectOnce(ctx context.Context, cfg *config.Config, rt runnerruntime.Runti
 	}()
 
 	send := func() error {
-		capacity, err := rt.Capacity(ctx)
-		if err != nil {
-			slog.Warn("runtime capacity failed", "error", err)
-			capacity = runnerruntime.Capacity{Total: cfg.CapacityTotal}
-		}
-		healthy := true
-		if err := rt.Ready(ctx); err != nil {
-			healthy = false
-		}
-		hb := &pb.RunnerHeartbeat{
-			RunnerId:        cfg.RunnerID,
-			HttpBaseUrl:     cfg.RunnerHTTPBaseURL,
-			Healthy:         healthy,
-			CapacityTotal:   capacity.Total,
-			CapacityUsed:    capacity.Used,
-			CapacityStopped: capacity.Stopped,
-			ControlGrpcAddr: cfg.ResolvedControlGRPCAdvertiseAddr(),
-			Cordoned:        cd.Cordoned(),
-		}
-		return stream.Send(hb)
+		return stream.Send(heartbeat(ctx, cfg, rt, cd.Cordoned()))
 	}
 
 	if err := send(); err != nil {
@@ -191,5 +172,19 @@ func connectOnce(ctx context.Context, cfg *config.Config, rt runnerruntime.Runti
 				return err
 			}
 		}
+	}
+}
+
+func heartbeat(ctx context.Context, cfg *config.Config, rt runnerruntime.Runtime, cordoned bool) *pb.RunnerHeartbeat {
+	capacity, err := rt.Capacity(ctx)
+	if err != nil {
+		slog.Warn("runtime capacity failed", "error", err)
+		capacity = runnerruntime.Capacity{Total: cfg.CapacityTotal}
+	}
+	return &pb.RunnerHeartbeat{
+		RunnerId: cfg.RunnerID, HttpBaseUrl: cfg.RunnerHTTPBaseURL,
+		Healthy:       err == nil && rt.Ready(ctx) == nil,
+		CapacityTotal: capacity.Total, CapacityUsed: capacity.Used, CapacityStopped: capacity.Stopped,
+		ControlGrpcAddr: cfg.ResolvedControlGRPCAdvertiseAddr(), Cordoned: cordoned,
 	}
 }
