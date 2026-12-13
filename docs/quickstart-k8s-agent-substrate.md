@@ -41,12 +41,14 @@ Run the Make target from the sandbox-service checkout. It calls the [Kind deploy
 
 ```bash
 make up-substrate-kind KIND_CLUSTER_NAME=n8n-ate-demo
+# Or: bash scripts/deploy-substrate-kind.sh deploy n8n-ate-demo
 ```
 
 The script prints the port-forward command for opening n8n on `http://localhost:5684`. To delete the test cluster, its data (including n8n and RustFS), and its dedicated kubeconfig, run:
 
 ```bash
 make down-substrate-kind KIND_CLUSTER_NAME=n8n-ate-demo
+# Or: bash scripts/deploy-substrate-kind.sh delete n8n-ate-demo
 ```
 
 Stop any port-forward you started for this cluster. The shared Kind registry and its images are kept. Use the manual steps below for an existing cluster.

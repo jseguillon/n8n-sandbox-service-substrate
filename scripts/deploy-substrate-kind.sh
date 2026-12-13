@@ -7,9 +7,9 @@ umask 077
 bash -n "${BASH_SOURCE[0]}"
 
 if [[ ${1:-} == --help ]]; then
-	printf '%s\n' 'Usage: bash scripts/deploy-substrate-kind.sh [new-cluster-name]' \
-		'       bash scripts/deploy-substrate-kind.sh delete [cluster-name]' \
-		'Default cluster: n8n-ate-demo. Images are pushed to the Kind registry at localhost:5001.' \
+	printf '%s\n' 'Usage: bash scripts/deploy-substrate-kind.sh deploy <new-cluster-name>' \
+		'       bash scripts/deploy-substrate-kind.sh delete <cluster-name>' \
+		'Images are pushed to the Kind registry at localhost:5001.' \
 		'Delete removes the cluster and its dedicated kubeconfig, including all in-cluster data.'
 	exit 0
 fi
@@ -20,13 +20,11 @@ fail() {
 }
 log() { printf '\n==> %s\n' "$*"; }
 
-action=deploy
-if [[ ${1:-} == delete ]]; then
-	action=delete
-	shift
-fi
-cluster=${1:-n8n-ate-demo}
-[[ $# -le 1 && $cluster =~ ^[a-z][a-z0-9-]{0,40}[a-z0-9]$ ]] || fail 'Use a Kind name of 2–42 lowercase letters, digits or hyphens.'
+[[ $# == 2 ]] || fail 'Expected an action (deploy or delete) and a cluster name.'
+action=$1
+cluster=$2
+[[ $action == deploy || $action == delete ]] || fail 'Expected deploy or delete.'
+[[ $cluster =~ ^[a-z][a-z0-9-]{0,40}[a-z0-9]$ ]] || fail 'Use a Kind name of 2–42 lowercase letters, digits or hyphens.'
 context="kind-$cluster"
 kubeconfig="$HOME/.kube/$context.yaml"
 
@@ -311,7 +309,7 @@ main:
           key: api-key
 EOF
 
-printf '\nUse deploy-substrate-kind.sh delete to delete cluster'
+printf '\nTo delete this cluster: bash scripts/deploy-substrate-kind.sh delete %q\n' "$cluster"
 
 printf '\nOpen http://localhost:5684 after running:\n  kubectl --kubeconfig %q --context %q -n %q port-forward service/n8n 5684:80\n' \
 	"$kubeconfig" "$context" "$n8n_namespace"

@@ -214,7 +214,7 @@ up-substrate-kind down-substrate-kind: export KIND_CLUSTER_NAME ?= n8n-ate-demo
 
 ## up-substrate-kind: Build images and deploy ATE, sandbox-service, and n8n on a new Kind cluster.
 up-substrate-kind:
-	bash scripts/deploy-substrate-kind.sh "$$KIND_CLUSTER_NAME"
+	bash scripts/deploy-substrate-kind.sh deploy "$$KIND_CLUSTER_NAME"
 
 ## down-substrate-kind: Delete a Substrate test cluster and its dedicated kubeconfig.
 down-substrate-kind:
