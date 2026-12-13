@@ -47,7 +47,7 @@ The runner's projected certificate carries `spiffe://<trust-domain>/ns/<runner-n
 
 The Control API's JWT and Atespace `editor` binding do not grant router access. A runner can register and create an Actor yet still be unable to execute a command or read a file. Conversely, an [allowlisted router client can reach any Actor](https://github.com/agent-substrate/substrate/blob/v1.0.0/docs/guides/operator-install.md#ingress-to-actors), so authorize only trusted runner identities.
 
-For an existing installation, append the ID to the router's existing comma-separated list and preserve the other callers. The [manual `kubectl edit` example](../inst-guide.md#edit-a-manually-managed-router-with-kubectl) shows the exact Deployment argument and rollout check. For GitOps or `ate-setup`, update the installation's source configuration so the change persists.
+For an existing installation, follow [Authorize the runner on the ATE router](quickstart-k8s-agent-substrate.md#authorize-the-runner-on-the-ate-router) in the quickstart. It covers GitOps, `ate-setup`, and manually managed Deployments, including how to verify the allowlist after rollout.
 
 ## Key Data Flows
 

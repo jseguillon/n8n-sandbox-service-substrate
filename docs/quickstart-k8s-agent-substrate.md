@@ -1,120 +1,219 @@
-# Connect stock n8n to a Substrate sandbox runner on Kubernetes
+# Quickstart: Agent Substrate on Kubernetes
 
-Start with a working [Agent Substrate installation](https://github.com/agent-substrate/substrate/blob/v1.0.0/docs/guides/operator-install.md) with gVisor, snapshot storage, PodCertificate and ClusterTrustBundle projections. The steps below use the v1.0.0 ATE CLI. Run them in one Bash shell from the sandbox-service repository root. You need `kubectl`, `kubectl-ate`, Helm, `envsubst`, `jq`, `curl`, and Docker Buildx and `crane` if building images. The example uses amd64 images and PVCs.
+This guide covers running the n8n Sandbox Service with an in-cluster Agent Substrate runner.
+
+- [Quick test with a new Kind cluster](#quick-test-with-a-new-kind-cluster)
+- [Requirements](#requirements)
+- [Helm values for sandbox-service](#helm-values-for-sandbox-service)
+- [Verify the deployment](#3-verify)
+
+## How the n8n Sandbox Service runner integrates with Agent Substrate
+
+The Substrate runner uses two network paths. It calls the **ATE Control API** over gRPC to create, resume, suspend, and delete Actors. It sends **command and file requests** over HTTPS to the **ATE router**, which uses the `ate-target-actor` header to forward each request to the sandbox daemon inside the intended Actor. When an Actor is suspended, the runner explicitly resumes it through the Control API before forwarding the request.
+
+### Authenticate to the Control API
+
+Kubernetes issues a short-lived JWT for the runner’s ServiceAccount. The Helm chart requests it through a projected `serviceAccountToken` volume, with the audience set by `runner.substrate.tokenAudience` (`api.ate-system.svc` by default). The runner reads the current token from `/run/substrate/token` and sends it as a bearer token on each gRPC call.
+
+The ATE Control API validates the token. To authorize lifecycle calls, grant `user:system:serviceaccount:<namespace>:<service-account>` the `editor` role in the target Atespace’s access policy.
+
+### Authenticate to the ATE router
+
+The runner uses mTLS to connect to the router. The Helm chart requests a Pod Identity X.509 certificate through a Kubernetes `podCertificate` projected volume using the `podidentity.podcert.ate.dev/identity` signer. Substrate’s `podcertcontroller` signs the certificate, and Kubernetes mounts the certificate and private key together at `/run/substrate/bundle.pem`.
+
+The certificate carries the runner’s SPIFFE ID, `spiffe://<trust-domain>/ns/<namespace>/sa/<service-account>`. Add that ID to the ATE router’s `ingressAllowedSPIFFEIDs` configuration so it accepts the runner’s requests.
+
+### Actor template and web egress
+
+**ActorTemplate.** The runner uses an existing ActorTemplate to create sandbox Actors in Agent Substrate. Set the Atespace and template name in the Helm values. The chart passes both settings to the runner as environment variables.
+
+**EgressPolicy.** The runner creates an Actor-scoped policy named `default` before resuming the Actor. When sandbox internet access is enabled, the configured public egress hosts determine which destinations the Actor can reach. An empty host list causes requests for internet-enabled sandboxes to fail. When internet access is disabled, the runner creates the policy with no outbound rules.
+
+| Name | Helm path and default | Environment variable and default |
+| --- | --- | --- |
+| Atespace | `runner.substrate.atespace` (default `""`, required) | `SUBSTRATE_ATESPACE` (no default, required) |
+| ActorTemplate | `runner.substrate.actorTemplate` (default `""`, required) | `SUBSTRATE_ACTOR_TEMPLATE` (no default, required) |
+| Allowed public egress hosts | `runner.substrate.publicWebHosts` (default `[]`) | `SUBSTRATE_PUBLIC_WEB_HOSTS` (empty by default, comma-separated when set) |
+
+## Quick test with a new Kind cluster
+
+Run the Make target from the sandbox-service checkout. It calls the [Kind deployment script](../scripts/deploy-substrate-kind.sh), which installs ATE v1.0.1 with gVisor and RustFS, builds and pushes the API, runner, and Actor images to the local Kind registry, verifies offline and public-mode sandboxes, and installs stock n8n with a tenant-scoped key. The demo allows only `registry.npmjs.org` for public-mode sandboxes so Assistant can start a sandbox. Use a new cluster name and a local amd64 Docker host with room for an 8 GiB worker plus the control plane. Install Make, Go, Kind, Docker Buildx, and the command-line tools listed below; the script builds its own `kubectl-ate` plugin.
+
+```bash
+make up-substrate-kind KIND_CLUSTER_NAME=n8n-ate-demo
+```
+
+The script prints the port-forward command for opening n8n on `http://localhost:5684`. To delete the test cluster, its data (including n8n and RustFS), and its dedicated kubeconfig, run:
+
+```bash
+make down-substrate-kind KIND_CLUSTER_NAME=n8n-ate-demo
+```
+
+Stop any port-forward you started for this cluster. The shared Kind registry and its images are kept. Use the manual steps below for an existing cluster.
+
+## Requirements
+
+- **Agent Substrate v1.0.1 or later** with a ready gVisor WorkerPool and [working snapshot storage](https://github.com/agent-substrate/substrate/blob/v1.0.1/docs/guides/operator-install.md#snapshot-storage).
+- **Kubernetes** with `PodCertificateRequest`, `ClusterTrustBundle`, and `ClusterTrustBundleProjection`. These features are enabled by default starting with Kubernetes 1.37. Check that the certificate APIs used by your ATE release are served.
+- **API–runner mTLS certificates.** The Helm commands below use cert-manager; you can also supply existing TLS Secrets.
+- **Tools:** [kubectl](https://kubernetes.io/docs/tasks/tools/), [Helm](https://helm.sh/docs/intro/install/), [crane](https://github.com/google/go-containerregistry/tree/main/cmd/crane), `envsubst`, `jq`, and `curl`. To build and publish images, you also need Make, Git, Docker with Buildx, and push access to your registry.
+
+## Prepare the environment
+
+Install the `kubectl-ate` plugin from the [release matching your ATE installation](https://github.com/agent-substrate/substrate/releases). Download the binary and `.sha256` file for your platform, verify the checksum, and install the binary as `kubectl-ate` on your `PATH`. You can also [build it from the matching source checkout](https://github.com/agent-substrate/substrate/blob/v1.0.1/docs/reference/kubectl-ate.md#running-the-cli). Check the plugin with `kubectl ate --version`.
+
+Check your Kubernetes context before beginning:
+
+```bash
+kubectl config get-contexts
+kubectl config current-context
+```
+
+If it points to the wrong cluster, select the correct context once and confirm it:
+
+```bash
+kubectl config use-context '<target-context>'
+kubectl config current-context
+```
+
+Use the same kubeconfig and context throughout the manual steps, including in the port-forward terminal. Run the sandbox-service steps from the repository root in one Bash shell.
 
 ## 1. Check or create the required resources
 
-The [quickstart resources](quickstart-k8s-agent-substrate-resources/) separate ATE API manifests (`ate/`), Kubernetes manifests (`k8s/`), and Helm values (`helm/`). Set the names to match your installation. Run each create command only if the corresponding resource is missing; a permission or connectivity error is not a missing resource.
+The [quickstart resources](quickstart-k8s-agent-substrate-resources/ate/) contain the ATE access policy and ActorTemplate manifests. Set the names to match your installation. Run each create command only if the corresponding resource is missing; a permission or connectivity error is not a missing resource.
+
+Set the environment variables:
 
 ```bash
 set -euo pipefail
-export CTX='<target-context>' REGISTRY='<your-registry>/<project>'
-export SERVICE_NS=sandbox-system RUNNER_SA=substrate-runner
-export WORKER_NS=sandbox-workers WORKLOAD=n8n-workspaces
-export ATESPACE=agent-workspaces ACTOR_TEMPLATE=workspace-rootfs-v2
-export N8N_NS=automation N8N_RELEASE=n8n
+export REGISTRY="${REGISTRY:-<your-registry>/<project>}"  # Registry reachable by Kubernetes and atelet.
+export SERVICE_NS="${SERVICE_NS:-sandbox-system}"         # Namespace for the sandbox-service API and runner.
+export RUNNER_SA="${RUNNER_SA:-substrate-runner}"         # Runner ServiceAccount for the JWT and SPIFFE identity.
+export WORKER_NS=sandbox-workers                          # Namespace of the existing ATE WorkerPool.
+export WORKLOAD=n8n-workspaces                            # Value of that WorkerPool's workload label.
+export ATESPACE=agent-workspaces                          # ATE namespace for the ActorTemplate and Actors.
+export ACTOR_TEMPLATE=workspace-rootfs-v2                 # Template name used to create sandbox Actors.
 resources=docs/quickstart-k8s-agent-substrate-resources
-kubectl --context "$CTX" get nodes
-kubectl --context "$CTX" get namespaces
 ```
 
-**Namespaces.** Create the runner and n8n namespaces only if missing. The standard ATE Control API network policy requires the `ate.dev/api-access=true` label on the runner namespace; add it if permitted by your platform operator.
+Check that a matching worker is active before preparing the ActorTemplate:
 
 ```bash
-for namespace in "$SERVICE_NS" "$N8N_NS"; do
-  existing=$(kubectl --context "$CTX" get namespace "$namespace" --ignore-not-found --output name)
-  if [ -z "$existing" ]; then
-    kubectl --context "$CTX" create namespace "$namespace"
-  fi
-done
-kubectl --context "$CTX" label namespace "$SERVICE_NS" ate.dev/api-access=true --overwrite
+kubectl ate get workers --namespace "$WORKER_NS" --selector "workload=$WORKLOAD"
 ```
 
-**WorkerPool.** Reuse a matching gVisor pool, and set `WORKER_NS` and `WORKLOAD` to its namespace and `workload` label. Check both the Kubernetes resource and ATE registration:
+### Create and label the runner namespace
+
+Create the namespace if missing. The standard ATE NetworkPolicy admits Control API traffic from eligible pods in namespaces labeled `ate.dev/api-access=true`. Label the runner namespace if permitted by your platform operator. The runner still needs the Atespace binding below.
 
 ```bash
-kubectl --context "$CTX" --namespace "$WORKER_NS" get workerpools
-kubectl ate --context "$CTX" get workers --namespace "$WORKER_NS" --selector "workload=$WORKLOAD"
+existing=$(kubectl get namespace "$SERVICE_NS" --ignore-not-found --output name)
+if [ -z "$existing" ]; then
+  kubectl create namespace "$SERVICE_NS"
+fi
+kubectl label namespace "$SERVICE_NS" ate.dev/api-access=true --overwrite
 ```
 
-If no suitable pool exists, review the [WorkerPool example](quickstart-k8s-agent-substrate-resources/k8s/worker-pool.yaml). It requests one CPU and 8 GiB for one amd64 worker. Prepare a dedicated worker namespace with the pod security settings required by ATE. If a new namespace requires privileged Pod Security, use:
+### Grant the runner access to its Atespace
+
+The Substrate runner needs an `editor` role binding in the target Atespace to manage Actors through the ATE Control API. An Atespace is separate from the Kubernetes namespace. Check that it exists:
 
 ```bash
-kubectl --context "$CTX" create namespace "$WORKER_NS"
-kubectl --context "$CTX" label namespace "$WORKER_NS" pod-security.kubernetes.io/enforce=privileged
-```
-
-Create the pool only if missing, then repeat the worker check until a matching worker is active:
-
-```bash
-envsubst '${WORKER_NS} ${WORKLOAD}' < "$resources/k8s/worker-pool.yaml" \
-  | kubectl --context "$CTX" create --filename -
-```
-
-**Atespace and access policy.** An Atespace is separate from the Kubernetes namespace. Check the target:
-
-```bash
-kubectl ate --context "$CTX" get atespace "$ATESPACE"
+kubectl ate get atespace "$ATESPACE"
 ```
 
 If the Atespace is missing, create it as an ATE global owner:
 
 ```bash
-kubectl ate --context "$CTX" create atespace "$ATESPACE"
+kubectl ate create atespace "$ATESPACE"
 ```
 
-Check whether it already has an access policy:
+Check the Atespace's access policy as an authorized ATE operator:
 
 ```bash
-kubectl ate --context "$CTX" get access-policy --atespace "$ATESPACE"
+kubectl ate get access-policy --atespace "$ATESPACE"
 ```
 
-If there is no policy yet, create the [access policy example](quickstart-k8s-agent-substrate-resources/ate/access-policy.yaml) as an authorized ATE operator. If a policy exists, check that `user:system:serviceaccount:<service-namespace>:<runner-service-account>` has `editor` access. For a missing binding, add it with `kubectl ate update access-policy` using the existing policy's UID and version, and preserve its other bindings. The example Helm values create the named runner ServiceAccount on a fresh install.
+If the policy is missing, create it from the [runner access policy manifest](quickstart-k8s-agent-substrate-resources/ate/access-policy.yaml):
 
 ```bash
 envsubst '${SERVICE_NS} ${RUNNER_SA}' < "$resources/ate/access-policy.yaml" \
-  | kubectl ate --context "$CTX" create access-policy --atespace "$ATESPACE" --filename -
+  | kubectl ate create access-policy --atespace "$ATESPACE" --filename -
 ```
 
-**Router authorization.** The Atespace policy authorizes lifecycle calls. For file and command requests, the [ATE router](https://github.com/agent-substrate/substrate/blob/v1.0.0/docs/guides/operator-install.md#ingress-to-actors) separately checks the runner certificate's SPIFFE ID. Compare the ID with the live allowlist:
+If the policy already exists, confirm that `user:system:serviceaccount:<service-namespace>:<runner-service-account>` has the `editor` role. To add a missing binding, export the policy with `--output yaml`, preserve its existing bindings and `metadata.uid` and `metadata.version`, and submit the edited file with `kubectl ate update access-policy --atespace "$ATESPACE" --filename policy.yaml`.
+
+### Authorize the runner on the ATE router
+
+The Atespace policy authorizes lifecycle calls. For file and command requests, the [ATE router](https://github.com/agent-substrate/substrate/blob/v1.0.1/docs/guides/operator-install.md#ingress-to-actors) checks the SPIFFE ID in the runner's projected client certificate. Use the runner ServiceAccount, not the n8n ServiceAccount.
+
+`TRUST_DOMAIN` is the part between `spiffe://` and the first `/`. The [bundled ATE PodIdentity signer](https://github.com/agent-substrate/substrate/blob/v1.0.1/docs/guides/authentication.md#pods-in-the-substrate-cluster) uses `cluster.local`, so the defaults below produce `spiffe://cluster.local/ns/sandbox-system/sa/substrate-runner`.
+
+If your platform uses a custom signer, use the domain from the runner certificate's SPIFFE URI. The signer determines this value independently of the Kubernetes context, API endpoint, and Atespace name.
 
 ```bash
-TRUST_DOMAIN='<your-ATE-trust-domain>'
+TRUST_DOMAIN=cluster.local  # ATE PodIdentity signer's trust domain.
 RUNNER_SPIFFE_ID="spiffe://${TRUST_DOMAIN}/ns/${SERVICE_NS}/sa/${RUNNER_SA}"
 printf 'Runner SPIFFE ID: %s\n' "$RUNNER_SPIFFE_ID"
-kubectl --context "$CTX" --namespace ate-system get deployment atenet-router --output json \
+
+# Check the ATE router's SPIFFE allowlist in its deployement arguments.
+kubectl --namespace ate-system get deployment atenet-router --output json \
   | jq -r '.spec.template.spec.containers[] | select(.name == "atenet-router") | .args[] | select(startswith("--ingress-allowed-spiffe-ids="))'
 ```
 
-If the exact ID is present, move on. Otherwise, append it to the existing allowlist in the platform configuration (`ingressAllowedSPIFFEIDs` for `ate-setup`). For a manually managed router, use `kubectl --context "$CTX" --namespace ate-system edit deployment/atenet-router`. In the `atenet-router` container, append the ID to the comma-separated `--ingress-allowed-spiffe-ids=` argument. Preserve all existing callers. After applying the change, check the rollout and recheck the argument:
+If the exact ID is present, skip to [Prepare the ActorTemplate](#prepare-the-actortemplate). Otherwise, append it to the allowlist, preserving all existing callers.
 
-```bash
-kubectl --context "$CTX" --namespace ate-system rollout status deployment/atenet-router
+```diff
+-        - --ingress-allowed-spiffe-ids=spiffe://cluster.local/ns/ate-system/sa/atenet-client
++        - --ingress-allowed-spiffe-ids=spiffe://cluster.local/ns/sandbox-system/sa/substrate-runner,spiffe://cluster.local/ns/ate-system/sa/atenet-client
 ```
 
-**ActorTemplate.** Inspect the template. Reuse it if its image, worker selector, per-Actor CPU and memory limits, and ROOTFS fidelity match. If it differs, choose a new template name; templates are immutable.
+After applying the change, wait for the rollout and confirm the exact ID is present:
 
 ```bash
-kubectl ate --context "$CTX" --preview get actor-template "$ACTOR_TEMPLATE" \
-  --atespace "$ATESPACE" --output yaml
+kubectl --namespace ate-system rollout status deployment/atenet-router
+kubectl --namespace ate-system get deployment atenet-router --output json \
+  | jq -e --arg id "$RUNNER_SPIFFE_ID" 'any(.spec.template.spec.containers[] | select(.name == "atenet-router") | .args[] | select(startswith("--ingress-allowed-spiffe-ids=")) | ltrimstr("--ingress-allowed-spiffe-ids=") | split(",")[]; . == $id)'
 ```
 
-The example pins the `actor-n8n-3.5.4-sdk-1.5.2-v1` image [published by GitHub Actions](https://github.com/jseguillon/n8n-sandbox-service-substrate/actions/runs/48638935143) by digest. It contains workflow SDK **1.5.2** for n8n **3.5.4**, and **atelet** pulls it from GHCR. For another n8n version, check which SDK it ships, build [Dockerfile.actor](../Dockerfile.actor) with the matching `WORKFLOW_SDK_VERSION`, and put the published digest in the template. The chart's `appVersion` is the sandbox-service version; it does not select an SDK.
+### Prepare the ActorTemplate
 
-Review the [ActorTemplate example](quickstart-k8s-agent-substrate-resources/ate/actor-template.yaml) and create it only if the chosen name is missing:
+Build the Actor workspace image from the repository root. This target builds for `linux/amd64` and loads the image into local Docker. It includes workflow SDK **1.5.2** for n8n **3.5.4**. For a different n8n version, build [Dockerfile.actor](../Dockerfile.actor) with `--build-arg WORKFLOW_SDK_VERSION=...` set to the SDK version shipped with that release.
+
+Set `REGISTRY` to your registry and project in step 1 (for example, `registry.example.com/my-project`). Push the image to a registry that **atelet** can pull from. For a private registry, configure pull access in your ATE installation.
 
 ```bash
-envsubst '${ATESPACE} ${ACTOR_TEMPLATE} ${WORKLOAD}' \
+make docker-substrate-actor-amd64
+ACTOR_IMAGE_TAG="$REGISTRY/actor:git-$(git rev-parse --short HEAD)"
+docker tag n8n-sandbox-service-actor:latest-amd64 "$ACTOR_IMAGE_TAG"
+docker push "$ACTOR_IMAGE_TAG"
+```
+
+Set `WORKLOAD` to the `workload` label value on the gVisor WorkerPool. The [ActorTemplate manifest](quickstart-k8s-agent-substrate-resources/ate/actor-template.yaml) uses that value in `workerSelector.matchLabels` to select the workers. Review its resource limits and create the template only if the name is missing. `crane` resolves the pushed tag to the digest ATE requires.
+
+```bash
+ACTOR_IMAGE="${ACTOR_IMAGE_TAG}@$(crane digest "$ACTOR_IMAGE_TAG")"
+export ACTOR_IMAGE
+envsubst '${ATESPACE} ${ACTOR_TEMPLATE} ${WORKLOAD} ${ACTOR_IMAGE}' \
   < "$resources/ate/actor-template.yaml" \
-  | kubectl ate --context "$CTX" --preview create actor-template --filename -
-kubectl ate --context "$CTX" --preview get actor-template "$ACTOR_TEMPLATE" --atespace "$ATESPACE"
+  | kubectl ate --preview create actor-template --filename -
+kubectl ate --preview get actor-template "$ACTOR_TEMPLATE" --atespace "$ATESPACE"
 ```
 
 Wait for a golden tag and no error. The Actor image installs the SDK directly in `/home/user/workspace`; its writable files need a ROOTFS checkpoint to survive suspend and restore.
 
 ## 2. Install sandbox-service
 
-The API and runner use mutual TLS. With cert-manager installed, the [service Helm values](quickstart-k8s-agent-substrate-resources/helm/service-values.yaml) set `tls.certManager.autoCreate: true`: Helm provisions a namespaced CA issuer. If cert-manager is missing, install it with the [official chart](https://cert-manager.io/docs/installation/helm/). To keep an existing issuer, set `autoCreate: false` and set `tls.certManager.issuerRef` to its name, kind (`Issuer` or `ClusterIssuer`), and group. You can also [use existing TLS Secrets](cert-manager-k8s.md).
+**Set up mutual TLS.** The sandbox-service release uses cert-manager to create a namespaced CA issuer for the API and runner. This CA is separate from the runner's ATE identity. Reuse cert-manager if installed; otherwise install the [official chart](https://cert-manager.io/docs/installation/helm/) once:
+
+```bash
+helm upgrade --install cert-manager \
+  oci://quay.io/jetstack/charts/cert-manager --version v1.21.3 \
+  --namespace cert-manager --create-namespace \
+  --set crds.enabled=true --wait --timeout 5m
+```
+
+To use an existing issuer, set `tls.certManager.autoCreate: false` and set `tls.certManager.issuerRef` to its name, kind (`Issuer` or `ClusterIssuer`), and group (`cert-manager.io`). A namespaced `Issuer` must be Ready in `SERVICE_NS`. You can also [use existing TLS Secrets](cert-manager-k8s.md).
 
 Build the **runner** image from this checkout, or set `RUNNER_IMAGE` to an existing digest and skip the build. Kubernetes pulls this image separately from the Actor image pulled by atelet.
 
@@ -125,81 +224,82 @@ digest=$(crane digest "$runner_tag")
 export RUNNER_IMAGE="$REGISTRY/runner-substrate@$digest"
 ```
 
-Review the values before installing. For an existing release, merge the relevant settings into its existing configuration rather than replacing it with the fresh-install example. For a fresh install:
+### Helm values for sandbox-service
+
+Run the command below for a fresh install. The YAML between `<<EOF` and `EOF` is the configuration Helm receives. It selects the Substrate runner and sets its ServiceAccount, Atespace, ActorTemplate, and image. `RUNNER_SA` must match the Atespace binding and router allowlist. The chart already defaults to one runner replica.
 
 ```bash
-envsubst '${RUNNER_SA} ${ATESPACE} ${ACTOR_TEMPLATE} ${N8N_NS} ${N8N_RELEASE}' \
-  < "$resources/helm/service-values.yaml" | helm --kube-context "$CTX" upgrade --install sandbox charts/n8n-sandbox-service \
-  --namespace "$SERVICE_NS" --values - --set-string runner.substrate.image="$RUNNER_IMAGE" \
-  --wait --timeout 5m
-kubectl --context "$CTX" --namespace "$SERVICE_NS" get pods,services
+helm upgrade --install sandbox charts/n8n-sandbox-service \
+  --namespace "$SERVICE_NS" --values - --wait --timeout 5m <<EOF
+fullnameOverride: sandbox
+auth:
+  autoGenerate: true
+tls:
+  mode: certManager
+  certManager:
+    autoCreate: true
+runner:
+  isolation: substrate
+  substrate:
+    createServiceAccount: true
+    serviceAccountName: "$RUNNER_SA"
+    atespace: "$ATESPACE"
+    actorTemplate: "$ACTOR_TEMPLATE"
+    image: "$RUNNER_IMAGE"
+    # Optional: uncomment to allow public workspaces to reach trusted hosts.
+    # publicWebHosts:
+    #   - registry.npmjs.org
+EOF
 ```
 
-Review the example values first. Set the ATE API endpoint, token audience and router URL under `runner.substrate` if your installation uses different endpoints from the chart defaults. Size `runner.config.capacityTotal` for your fleet. Select a StorageClass for the API PVC if there is no suitable default. The example uses one runner for general workspaces; shared service volumes and Code-node task sandboxes are not supported.
+- **Cluster-specific settings:** override `runner.substrate.apiEndpoint`, `tokenAudience`, or `routerUrl` if your ATE installation differs from the defaults. For storage, ingress, and registry settings, see the [chart README](../charts/n8n-sandbox-service/README.md).
+
+The Substrate runner supports general workspaces; shared service volumes and Code-node task sandboxes are not supported.
 
 On a fresh install the chart creates the runner ServiceAccount and the `sandbox-auth` Secret. Upgrades reuse the live credentials. For an existing identity and Secret, set `runner.substrate.createServiceAccount=false`, `auth.autoGenerate=false` and `auth.existingSecret` to your Secret name. Use an existing Secret for render-only GitOps: `helm template` cannot look up live credentials. Protect Helm release Secrets too.
 
-## 3. Connect n8n
+## 3. Verify
 
-n8n needs a sandbox-service API key. **Creating a new tenant is optional.** A tenant key is recommended because it limits n8n to its own sandboxes. For a trusted single-instance deployment, upstream also supports using an admin key, which can manage all tenants and sandboxes. See [API keys and tenants](API.md#api-keys-and-tenants).
-
-Check whether the example's Secret exists in the n8n namespace:
+In a second terminal, check `kubectl config current-context`, set `SERVICE_NS` to the namespace from step 1, and forward the API port:
 
 ```bash
-kubectl --context "$CTX" --namespace "$N8N_NS" get secret sandbox-tenant
+kubectl --namespace "$SERVICE_NS" port-forward service/sandbox-api 8080:8080
 ```
 
-If you already have a tenant key or choose the admin key, skip key creation. Reference your existing Secret in the Helm values. If the Secret is missing, import **only the chosen key** from a protected file before installing n8n:
+Back in the first shell, check API health and runner registration. The second request uses the generated admin key without printing it. If you supplied an existing Secret, adjust its name and key field below.
 
 ```bash
-kubectl --context "$CTX" --namespace "$N8N_NS" create secret generic sandbox-tenant \
-  --from-file=api-key=/secure/path/to/sandbox-service-api-key
-```
+curl -fsS http://127.0.0.1:8080/healthz
 
-### Optional: create a tenant key
-
-For a new tenant, use a temporary loopback port-forward for the **operator**. Choose a free port and keep the tunnel running in another terminal, with the same context and namespace variables:
-
-```bash
-kubectl --context "$CTX" --namespace "$SERVICE_NS" port-forward service/sandbox-api 8080:8080
-```
-
-Run the following once in the original shell. [`POST /admin/tenants`](API.md#post-admintenants) returns the plaintext key only on creation. This uses the API's default tenant quota; set `max_sandboxes` in the request if your deployment needs a different limit. Keep a recoverable copy of the key in your secret manager.
-
-```bash
-umask 077
-secrets=$(mktemp -d); trap 'rm -rf "$secrets"' EXIT
-{
+admin_header() {
   printf 'X-Api-Key: '
-  kubectl --context "$CTX" --namespace "$SERVICE_NS" get secret sandbox-auth \
+  kubectl --namespace "$SERVICE_NS" get secret sandbox-auth \
     --output jsonpath='{.data.api-keys}' | base64 --decode
   printf '\n'
-} > "$secrets/header"
-curl -fsS -H @"$secrets/header" -H 'Content-Type: application/json' \
-  -d "$(jq -nc --arg name "$N8N_RELEASE" '{name:$name}')" http://127.0.0.1:8080/admin/tenants \
-  | jq -erj '.key.api_key' > "$secrets/tenant-key"
-kubectl --context "$CTX" --namespace "$N8N_NS" create secret generic sandbox-tenant --from-file=api-key="$secrets/tenant-key"
+}
+admin_header | curl -fsS -H @- http://127.0.0.1:8080/admin/runners \
+  | jq '.runners[] | {id, healthy, cordoned}'
 ```
 
-### Install n8n
-
-With the chosen key available in the n8n namespace, install the official n8n image using the [n8n Helm values](quickstart-k8s-agent-substrate-resources/helm/n8n-values.yaml). They select `n8n-sandbox`, point n8n at the in-cluster API Service, and read the key from the Secret. Supply your HTTPS editor/webhook URLs, ingress and storage settings in an additional values file if needed. For an existing n8n release, merge the sandbox settings into its existing configuration. The service NetworkPolicy selects n8n Pods by release label and namespace.
+Expect `sandbox-substrate-runner-0` with `healthy: true` and `cordoned: false`. To check the ATE path as well, create an offline sandbox and execute a command through the API:
 
 ```bash
-envsubst '${SERVICE_NS}' < "$resources/helm/n8n-values.yaml" | helm --kube-context "$CTX" upgrade --install "$N8N_RELEASE" \
-  oci://8gears.container-registry.com/library/n8n --version 2.1.1 --namespace "$N8N_NS" \
-  --values - --wait --timeout 5m
+sandbox_id=$(admin_header | curl -fsS -H @- -H 'Content-Type: application/json' \
+  --data '{"egress":"none","ephemeral":true}' http://127.0.0.1:8080/sandboxes | jq -er '.id')
+admin_header | curl -fsS -H @- -H 'Content-Type: application/json' \
+  --data '{"command":"echo substrate-ok","timeout_ms":10000}' \
+  "http://127.0.0.1:8080/sandboxes/$sandbox_id/executions"
+admin_header | curl -fsS -H @- -X DELETE "http://127.0.0.1:8080/sandboxes/$sandbox_id"
 ```
 
-Open your configured editor URL, complete owner setup, and configure a model. Select the **`n8n-sandbox`** provider. Only the runner needs Substrate credentials. To migrate an existing SQLite instance, stop source writes and copy the data volume and matching encryption key to a separate PVC. Check integrity and avoid duplicate scheduled workflows or pending executions before starting the copy. Never share a writable SQLite volume between two mains.
+Expect `substrate-ok` and an `exit` event with `exit_code: 0`. Run the delete command separately if the execution request fails.
 
-## 4. Verify and troubleshoot
+## Troubleshooting
 
-1. Use a sandbox tool in Assistant or an Agent preview to write and read a unique marker under `/home/user/workspace`. Check the tool result. Use `kubectl ate --context "$CTX" get actors --atespace "$ATESPACE"` to see the Actor.
-2. Inspect `kubectl ate --context "$CTX" get egress-policy <actor-name> --atespace "$ATESPACE" --output yaml`. With the example's `publicWebHosts: ['*']`, **Sandbox internet access** on allows all hostnames over HTTP/80 and TLS passthrough on all ports. Off selects a distinct workspace with no egress rules or external DNS. A wildcard is not a public-IP filter: enforce private, metadata and cluster destination restrictions on the actual egress path before enabling it for untrusted workloads. To restrict public workspaces, specify exact trusted hosts (HTTP/80 and TLS/443). Existing Actors retain their policies after Helm upgrades.
-3. Stop using a non-ephemeral workspace and wait for idle suspension (example: five minutes plus sweep delay). Read the marker again in the same workspace. ROOTFS restores files but starts fresh processes. Async suspend acknowledges a local checkpoint; before removing a node, verify the latest generation's `durableSnapshot.state` is `SNAPSHOT_STORAGE_STATE_COMPLETED`. Ephemeral workspaces can be deleted at idle stop instead.
-4. To check stream recovery, request a six-minute sleep followed by a unique output with a 370-second timeout. If the router closes the stream, the runner can follow the same execution ID and return its exit result. Do not retry commands by issuing a second POST.
-
-If creates fail, check runner registration and template readiness. If lifecycle works but file or exec requests fail, check router SPIFFE authorization, CA trust and mounted cert/key. After ATE CA rotation, roll out the runner to reload its trust roots. When upgrading an immutable ActorTemplate, keep its old version; `SUBSTRATE_PREVIOUS_ACTOR_TEMPLATE` in `runner.extraEnv` lets the runner serve existing Actors until they drain.
+- **The runner is not ready:** verify that the WorkerPool has an active worker and the ActorTemplate has a golden tag. Check the runner's Control API access and Atespace binding.
+- **Lifecycle calls work, but commands or file requests fail:** check the router's SPIFFE allowlist and the runner's projected certificate and trust bundle. After ATE CA rotation, roll out the runner to reload its trust roots.
+- **Public-mode creation fails:** the default empty `runner.substrate.publicWebHosts` list refuses public requests, including those from n8n Assistant in 3.5.4. Configure trusted hostnames (HTTP on port 80 and TLS passthrough on port 443). A sole `'*'` allows HTTP on port 80 and TLS passthrough on all ports. It does not filter resolved destination IPs. Existing Actors retain their policies after Helm upgrades.
+- **Files appear missing after a worker is removed:** async ROOTFS suspension first saves a local checkpoint. Before removing a node, verify that the latest generation's `durableSnapshot.state` is `SNAPSHOT_STORAGE_STATE_COMPLETED`. ROOTFS restores files, not running processes.
+- **Changing the ActorTemplate:** keep the previous template while old sandboxes drain. Set `SUBSTRATE_PREVIOUS_ACTOR_TEMPLATE` in `runner.extraEnv` so the runner can still serve them.
 
 **Cleanup:** delete disposable sandboxes through sandbox-service before uninstalling its Helm release. Keep PVCs, snapshots, templates, router identities and CA material while they are still in use. Uninstalling the release does not reclaim ATE Actors.

@@ -9,7 +9,7 @@ workerSelector:
     workload: '${WORKLOAD}'
 containers:
   - name: sandbox
-    image: ghcr.io/jseguillon/n8n-sandbox-service-substrate:actor-n8n-3.5.4-sdk-1.5.2-v1@sha256:f313bc81e78afd8163d9e8f6cadd5bf8346547d2850127aa2a7945f5d4c8a1b8
+    image: '${ACTOR_IMAGE}'
     command:
       - /usr/local/bin/sandbox-daemon
     args:

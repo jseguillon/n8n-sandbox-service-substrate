@@ -208,6 +208,18 @@ sdk-lint:
 up:
 	./scripts/run-locally.sh
 
+.PHONY: up-substrate-kind down-substrate-kind
+
+up-substrate-kind down-substrate-kind: export KIND_CLUSTER_NAME ?= n8n-ate-demo
+
+## up-substrate-kind: Build images and deploy ATE, sandbox-service, and n8n on a new Kind cluster.
+up-substrate-kind:
+	bash scripts/deploy-substrate-kind.sh "$$KIND_CLUSTER_NAME"
+
+## down-substrate-kind: Delete a Substrate test cluster and its dedicated kubeconfig.
+down-substrate-kind:
+	bash scripts/deploy-substrate-kind.sh delete "$$KIND_CLUSTER_NAME"
+
 ## down: Stop and remove all local Compose services (same compose files as make up).
 down:
 	bash scripts/docker-compose-local.sh down
