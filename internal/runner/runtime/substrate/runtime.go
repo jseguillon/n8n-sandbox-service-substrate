@@ -109,9 +109,6 @@ func (r *Runtime) Capacity(ctx context.Context) (rt.Capacity, error) {
 		for _, a := range p.GetActors() {
 			if strings.HasPrefix(a.GetMetadata().GetName(), r.router.prefix) && r.acceptsTemplate(a.GetActorTemplate()) {
 				cap.Used++
-				if a.GetStatus().GetState() == ate.ActorState_ACTOR_STATE_SUSPENDED {
-					cap.Stopped++
-				}
 			}
 		}
 		q.Options.PageToken = p.GetNextPageToken()
