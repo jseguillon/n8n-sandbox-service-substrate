@@ -302,7 +302,8 @@ request exec-left -H 'Content-Type: application/json' --data '{"command":"cat /h
 	"$api_url/sandboxes/$left/executions"
 mv "$artifacts/exec-left.log" "$artifacts/exec-left.ndjson"
 jq -c '{type,seq,exit_code,data}' "$artifacts/exec-left.ndjson"
-jq -es --arg marker "$left_marker" '([.[] | select(.type == "stdout") | .data] | join("")) == $marker and any(.[]; .type == "exit" and .exit_code == 0)' \
+# The execution stream frames stdout as lines, even for files without a final newline.
+jq -es --arg marker "$left_marker" '([.[] | select(.type == "stdout") | .data] | join("") | rtrimstr("\n")) == $marker and any(.[]; .type == "exit" and .exit_code == 0)' \
 	"$artifacts/exec-left.ndjson" >/dev/null ||
 	{ echo '::error::Streamed exec did not return the expected marker and exit code; see exec-left.ndjson.'; exit 1; }
 echo 'PASS: streamed exec for the left workspace'
