@@ -1,0 +1,65 @@
+name: Substrate remote on Kind
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [feat/substrate-remote-adapter]
+    paths:
+      - ".github/workflows/e2e-substrate-remote.yml"
+      - "scripts/e2e-substrate-remote-kind.sh"
+      - "scripts/deploy-substrate-remote-kind.sh"
+      - "scripts/bootstrap-mtls.sh"
+      - "Dockerfile.api"
+      - "Dockerfile.runner-remote"
+      - "Dockerfile.substrate-adapter"
+      - "Dockerfile.sandbox"
+      - "Makefile"
+      - "go.*"
+      - "cmd/runner-remote/**"
+      - "cmd/substrate-adapter/**"
+      - "internal/runner/**"
+      - "internal/substrateadapter/**"
+      - "docs/examples/substrate-remote/**"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: substrate-remote-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  focused:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6
+        with:
+          go-version-file: go.mod
+      - name: Validate scripts and test the changed Go packages
+        run: |
+          bash -n scripts/e2e-substrate-remote-kind.sh
+          bash -n scripts/deploy-substrate-remote-kind.sh
+          go test -race ./internal/substrateadapter ./internal/runner/runtime/remote ./internal/runner
+  smoke:
+    needs: focused
+    runs-on: ubuntu-latest
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@4a3601121dd01d1626a1e23e37211e3254c1c06c # v6
+        with:
+          go-version-file: go.mod
+      - name: Install Kind and registry tooling
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends gettext-base jq
+          go install sigs.k8s.io/kind@v0.31.0
+          go install github.com/google/go-containerregistry/cmd/crane@v0.20.7
+      - name: Smoke-test two real workspace routes on ephemeral Kind
+        run: ./scripts/e2e-substrate-remote-kind.sh

@@ -78,3 +78,15 @@ Control API to their intended clients.
 3. Delete the sandbox and confirm its Actor is gone. Keep this explicit lab
    check separate from local tests, which use an in-memory ATE client and an
    mTLS CONNECT test server rather than a real Kubernetes worker.
+
+## GitHub Actions
+
+[Substrate remote on Kind](../.github/workflows/e2e-substrate-remote.yml) uses
+an ephemeral GitHub-hosted runner and generates disposable credentials; it
+does not use a developer's kubeconfig. The focused race tests gate a single
+Kind smoke job. That job creates two offline workspaces, checks distinct file
+markers at the same path and an exec stream, observes the first Actor enter
+`SUSPENDED` via the Sandbox Service idle sweeper, wakes it through the API and
+checks the same Actor UID and retained file. It touches the second workspace
+while it waits and checks that its marker is unchanged. This tests local
+ROOTFS continuation, not recovery after worker loss or snapshot upload.
