@@ -319,7 +319,10 @@ func resolveDaemonURL(writer http.ResponseWriter, request *http.Request, rt runn
 	return daemonBaseURL, true
 }
 
-// daemonTransport lets a remote runtime use endpoint-scoped TLS without changing local runners.
+// daemonTransport is shared by the regular daemon proxy and the exec stream
+// proxy (including reconnects). Both must use the runtime's HTTP transport when
+// it supplies one; local runtimes keep their usual direct, no-proxy behavior.
+// This selection does not affect the runner's gRPC connection to the adapter.
 func daemonTransport(rt runnerruntime.Runtime) http.RoundTripper {
 	if provider, ok := rt.(interface{ DaemonTransport() http.RoundTripper }); ok {
 		return provider.DaemonTransport()

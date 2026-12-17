@@ -1,4 +1,10 @@
-// This file keeps daemon TLS separate from the remote adapter's gRPC credentials.
+// This file configures the runner's HTTP connection to the workspace daemon.
+// The adapter's gRPC connection manages the workspace lifecycle. It returns an
+// endpoint and routing headers, but does not carry commands or file requests.
+//
+// Direct mode uses HTTPS with a client certificate to reach the daemon endpoint.
+// CONNECT mode uses mTLS to a router, then sends plain HTTP through the tunnel
+// to the selected workspace. The daemon does not need its own TLS listener.
 package remote
 
 import (
@@ -21,10 +27,14 @@ import (
 	runnerruntime "github.com/n8n-io/sandbox-service/internal/runner/runtime"
 )
 
+// connectAuthorityHeader carries tunnel setup metadata from the adapter. It is
+// not an application header and must not reach the workspace daemon.
 const connectAuthorityHeader = "X-N8n-Remote-Connect-Authority"
 
 var workspaceAuthority = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,62}:8081$`)
 
+// daemonTransport keeps router credentials scoped to a single HTTPS origin.
+// Its optional CONNECT path uses the same TLS settings as the direct path.
 type daemonTransport struct {
 	origin        *url.URL
 	direct        *http.Transport
@@ -58,7 +68,10 @@ func newDaemonTransport(cfg Config) (http.RoundTripper, error) {
 	if !roots.AppendCertsFromPEM(contents) {
 		return nil, errors.New("invalid daemon CA bundle")
 	}
+	// Clone the shared default: only this runtime should offer a client certificate.
 	base := runnerruntime.NoProxyTransport.Clone()
+	// The projected bundle can rotate. Read it on each new TLS handshake; an
+	// existing connection keeps its negotiated identity.
 	base.TLSClientConfig = &tls.Config{RootCAs: roots, MinVersion: tls.VersionTLS12, GetClientCertificate: func(*tls.CertificateRequestInfo) (*tls.Certificate, error) {
 		data, err := os.ReadFile(cfg.DaemonClientBundle)
 		if err != nil {
@@ -70,6 +83,7 @@ func newDaemonTransport(cfg Config) (http.RoundTripper, error) {
 	return &daemonTransport{origin: origin, direct: base, connect: cfg.DaemonConnect, connectHeader: connectHeader}, nil
 }
 
+// RoundTrip checks the destination before either mode can present credentials.
 func (t *daemonTransport) RoundTrip(request *http.Request) (*http.Response, error) {
 	if request.URL.Scheme != "https" || !strings.EqualFold(request.URL.Host, t.origin.Host) || request.URL.User != nil {
 		return nil, errors.New("daemon endpoint does not match the configured TLS origin")
@@ -88,6 +102,9 @@ func (t *daemonTransport) RoundTrip(request *http.Request) (*http.Response, erro
 			return nil, errors.New("missing daemon CONNECT routing header")
 		}
 	}
+	// The outer request is CONNECT to the router. The cloned request below is
+	// ordinary HTTP to the daemon inside that tunnel. Routing headers stay on
+	// the outer request; do not forward them to workspace code.
 	outbound := request.Clone(request.Context())
 	outbound.URL.Scheme = "http"
 	outbound.URL.Host = authority
@@ -105,6 +122,9 @@ func (t *daemonTransport) RoundTrip(request *http.Request) (*http.Response, erro
 	return inner.RoundTrip(outbound)
 }
 
+// dialTunnel establishes the outer mTLS connection and asks the router to
+// connect it to the workspace. The setup timeout does not limit an established
+// stream, such as a long-running command.
 func (t *daemonTransport) dialTunnel(ctx context.Context, authority, routeValue string) (net.Conn, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
@@ -150,6 +170,8 @@ func (t *daemonTransport) dialTunnel(ctx context.Context, authority, routeValue 
 	return &bufferedTunnel{Conn: connection, reader: reader}, nil
 }
 
+// bufferedTunnel preserves any tunnel bytes buffered while reading the router's
+// CONNECT response, and keeps the original connection's deadlines and close.
 type bufferedTunnel struct {
 	net.Conn
 	reader *bufio.Reader
