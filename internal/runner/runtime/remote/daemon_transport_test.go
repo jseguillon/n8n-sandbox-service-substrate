@@ -51,30 +51,7 @@ func TestDaemonTransportPinsTLSOriginAndConnectsToWorkspace(t *testing.T) {
 	router.TLS = &tls.Config{ClientAuth: tls.RequireAnyClientCert}
 	router.StartTLS()
 	defer router.Close()
-	directory := t.TempDir()
-	caFile := filepath.Join(directory, "ca.pem")
-	bundleFile := filepath.Join(directory, "client.pem")
-	if err := os.WriteFile(caFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: router.Certificate().Raw}), 0600); err != nil {
-		t.Fatal(err)
-	}
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	now := time.Now()
-	cert := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour), KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}
-	raw, err := x509.CreateCertificate(rand.Reader, cert, cert, &key.PublicKey, key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	keyBytes, err := x509.MarshalPKCS8PrivateKey(key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	data := append(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: raw}), pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyBytes})...)
-	if err = os.WriteFile(bundleFile, data, 0600); err != nil {
-		t.Fatal(err)
-	}
+	caFile, bundleFile := daemonTestCredentials(t, router)
 	transport, err := newDaemonTransport(Config{DaemonOrigin: router.URL, DaemonCAFile: caFile, DaemonClientBundle: bundleFile, DaemonConnect: true, DaemonConnectHeader: "X-Workspace-Route"})
 	if err != nil {
 		t.Fatal(err)
@@ -104,5 +81,66 @@ func TestDaemonTransportPinsTLSOriginAndConnectsToWorkspace(t *testing.T) {
 	body, err := io.ReadAll(response.Body)
 	if err != nil || string(body) != "ok" {
 		t.Fatalf("round trip: %q, %v", body, err)
+	}
+}
+
+func daemonTestCredentials(t *testing.T, server *httptest.Server) (string, string) {
+	t.Helper()
+	directory := t.TempDir()
+	caFile := filepath.Join(directory, "ca.pem")
+	bundleFile := filepath.Join(directory, "client.pem")
+	if err := os.WriteFile(caFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}), 0600); err != nil {
+		t.Fatal(err)
+	}
+	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	cert := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: now.Add(-time.Hour), NotAfter: now.Add(time.Hour), KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}
+	raw, err := x509.CreateCertificate(rand.Reader, cert, cert, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyBytes, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := append(pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: raw}), pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: keyBytes})...)
+	if err = os.WriteFile(bundleFile, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	return caFile, bundleFile
+}
+
+func TestDaemonTransportUsesDirectHTTPSWithClientCertificate(t *testing.T) {
+	daemon := httptest.NewUnstartedServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if request.Method != http.MethodGet || request.URL.Path != "/healthz" || len(request.TLS.PeerCertificates) != 1 {
+			t.Error("expected direct HTTPS with a client certificate")
+			writer.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		writer.WriteHeader(http.StatusNoContent)
+	}))
+	daemon.TLS = &tls.Config{ClientAuth: tls.RequireAnyClientCert}
+	daemon.StartTLS()
+	defer daemon.Close()
+
+	caFile, bundleFile := daemonTestCredentials(t, daemon)
+	transport, err := newDaemonTransport(Config{DaemonOrigin: daemon.URL, DaemonCAFile: caFile, DaemonClientBundle: bundleFile})
+	if err != nil {
+		t.Fatal(err)
+	}
+	request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, daemon.URL+"/healthz", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	response, err := transport.RoundTrip(request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusNoContent {
+		t.Fatalf("direct HTTPS returned HTTP %d", response.StatusCode)
 	}
 }
