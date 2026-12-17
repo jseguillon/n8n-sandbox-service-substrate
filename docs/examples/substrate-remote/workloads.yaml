@@ -1,0 +1,161 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: substrate-remote-adapter
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: substrate-remote-runner
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: substrate-remote-adapter
+spec:
+  selector: {app: substrate-remote-adapter}
+  ports:
+    - {name: grpc, port: 9443}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: substrate-remote-adapter
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: substrate-remote-adapter}
+  template:
+    metadata:
+      labels: {app: substrate-remote-adapter}
+    spec:
+      serviceAccountName: substrate-remote-adapter
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: adapter
+          image: "${ADAPTER_IMAGE}"
+          ports:
+            - {name: grpc, containerPort: 9443}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          env:
+            - {name: SUBSTRATE_ADAPTER_TRUSTED_LAB, value: "true"}
+            - {name: SUBSTRATE_ADAPTER_CAPACITY, value: "2"}
+            - {name: SUBSTRATE_ADAPTER_RUNNER_ID, value: "${RUNNER_ID}"}
+            - {name: SUBSTRATE_ATESPACE, value: "${ATESPACE}"}
+            - {name: SUBSTRATE_ACTOR_TEMPLATE, value: "${ACTOR_TEMPLATE}"}
+            - {name: SUBSTRATE_API_ENDPOINT, value: "${ATE_API_ENDPOINT}"}
+            - {name: SUBSTRATE_ROUTER_CONNECT_ORIGIN, value: "${ROUTER_CONNECT_ORIGIN}"}
+            - {name: SUBSTRATE_CA_FILE, value: /ate/ca.crt}
+            - {name: SUBSTRATE_TOKEN_FILE, value: /ate/token}
+            - {name: SUBSTRATE_ADAPTER_TLS_CERT_FILE, value: /adapter/tls.crt}
+            - {name: SUBSTRATE_ADAPTER_TLS_KEY_FILE, value: /adapter/tls.key}
+            - name: SUBSTRATE_ADAPTER_TOKEN
+              valueFrom:
+                secretKeyRef: {name: substrate-remote-auth, key: token}
+          volumeMounts:
+            - {name: identity, mountPath: /ate, readOnly: true}
+            - {name: tls, mountPath: /adapter, readOnly: true}
+      volumes:
+        - name: tls
+          secret: {secretName: substrate-remote-tls}
+        - name: identity
+          projected:
+            sources:
+              - serviceAccountToken: {audience: "${ATE_TOKEN_AUDIENCE}", expirationSeconds: 3600, path: token}
+              - clusterTrustBundle:
+                  signerName: servicedns.podcert.ate.dev/identity
+                  labelSelector: {matchLabels: {podcert.ate.dev/canarying: live}}
+                  path: ca.crt
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: substrate-remote-runner
+spec:
+  clusterIP: None
+  selector: {app: substrate-remote-runner}
+  ports:
+    - {name: https, port: 8080}
+    - {name: grpc, port: 9091}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: substrate-remote-runner
+spec:
+  replicas: 1
+  serviceName: substrate-remote-runner
+  selector:
+    matchLabels: {app: substrate-remote-runner}
+  template:
+    metadata:
+      labels: {app: substrate-remote-runner}
+    spec:
+      serviceAccountName: substrate-remote-runner
+      securityContext:
+        runAsNonRoot: true
+        fsGroup: 101
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: runner
+          image: "${RUNNER_IMAGE}"
+          ports:
+            - {name: https, containerPort: 8080}
+            - {name: grpc, containerPort: 9091}
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+          envFrom:
+            - secretRef: {name: "${RUNNER_REGISTRATION_SECRET}"}
+          env:
+            - {name: SANDBOX_RUNNER_ID, value: "${RUNNER_ID}"}
+            - {name: SANDBOX_RUNNER_SANDBOX_KINDS, value: general}
+            - {name: SANDBOX_RUNNER_CAPACITY_TOTAL, value: "2"}
+            - {name: SANDBOX_RUNNER_DEFAULT_PIDS_MAX, value: "0"}
+            - {name: SANDBOX_RUNNER_DEFAULT_CPU_PERCENT, value: "100"}
+            - {name: SANDBOX_RUNNER_DEFAULT_MEMORY_MB, value: "512"}
+            - {name: SANDBOX_RUNNER_HTTP_BASE_URL, value: "https://substrate-remote-runner-0.substrate-remote-runner.${SERVICE_NS}.svc:8080"}
+            - {name: SANDBOX_RUNNER_CONTROL_GRPC_ADVERTISE_ADDR, value: "substrate-remote-runner-0.substrate-remote-runner.${SERVICE_NS}.svc:9091"}
+            - {name: SANDBOX_RUNNER_REMOTE_ADAPTER_ADDR, value: "substrate-remote-adapter.${SERVICE_NS}.svc:9443"}
+            - name: SANDBOX_RUNNER_REMOTE_ADAPTER_TOKEN
+              valueFrom:
+                secretKeyRef: {name: substrate-remote-auth, key: token}
+            - {name: SANDBOX_RUNNER_REMOTE_ADAPTER_CA_FILE, value: /adapter-ca/ca.crt}
+            - {name: SANDBOX_RUNNER_REMOTE_SANDBOX_IMAGE, value: "${SANDBOX_IMAGE}"}
+            - {name: SANDBOX_RUNNER_REMOTE_DAEMON_ORIGIN, value: "${ROUTER_CONNECT_ORIGIN}"}
+            - {name: SANDBOX_RUNNER_REMOTE_DAEMON_CA_FILE, value: /ate/ca.crt}
+            - {name: SANDBOX_RUNNER_REMOTE_DAEMON_CLIENT_BUNDLE, value: /ate/bundle.pem}
+            - {name: SANDBOX_RUNNER_REMOTE_DAEMON_CONNECT, value: "true"}
+          volumeMounts:
+            - {name: identity, mountPath: /ate, readOnly: true}
+            - {name: adapter-ca, mountPath: /adapter-ca, readOnly: true}
+            - {name: runner-tls, mountPath: /runner-tls, readOnly: true}
+            - {name: data, mountPath: /var/sandboxes}
+      volumes:
+        - name: adapter-ca
+          secret:
+            secretName: substrate-remote-tls
+            items:
+              - {key: ca.crt, path: ca.crt}
+        - name: runner-tls
+          secret: {secretName: "${RUNNER_TLS_SECRET}"}
+        - name: data
+          emptyDir: {}
+        - name: identity
+          projected:
+            sources:
+              - clusterTrustBundle:
+                  signerName: servicedns.podcert.ate.dev/identity
+                  labelSelector: {matchLabels: {podcert.ate.dev/canarying: live}}
+                  path: ca.crt
+              - podCertificate:
+                  signerName: podidentity.podcert.ate.dev/identity
+                  credentialBundlePath: bundle.pem
+                  keyType: ECDSAP256

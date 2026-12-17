@@ -53,6 +53,12 @@ type Config struct {
 	// and SANDBOX_RUNNER_REMOTE_ADAPTER_KEY_FILE.
 	AdapterCertFile string
 	AdapterKeyFile  string
+	// Daemon TLS is opt-in and limited to one trusted HTTPS origin.
+	DaemonOrigin       string
+	DaemonCAFile       string
+	DaemonClientBundle string
+	DaemonConnect      bool
+
 	// SandboxImage is the sandbox image, pinned as name@sha256:<digest>.
 	// Parsed from SANDBOX_RUNNER_REMOTE_SANDBOX_IMAGE (required).
 	SandboxImage string
@@ -67,21 +73,25 @@ type Config struct {
 // name variables. They include the value of a limit, and never a secret.
 func LoadConfig() (Config, error) {
 	cfg := Config{
-		AdapterAddr:       envvar.Get("SANDBOX_RUNNER_REMOTE_ADAPTER_ADDR"),
-		AdapterToken:      secret(envvar.Get("SANDBOX_RUNNER_REMOTE_ADAPTER_TOKEN")),
-		AdapterCAFile:     envvar.Get("SANDBOX_RUNNER_REMOTE_ADAPTER_CA_FILE"),
-		AdapterCertFile:   envvar.Get("SANDBOX_RUNNER_REMOTE_ADAPTER_CERT_FILE"),
-		AdapterKeyFile:    envvar.Get("SANDBOX_RUNNER_REMOTE_ADAPTER_KEY_FILE"),
-		SandboxImage:      envvar.Get("SANDBOX_RUNNER_REMOTE_SANDBOX_IMAGE"),
-		DefaultMemoryMB:   defaultMemoryMB,
-		DefaultCPUPercent: defaultCPUPercent,
-		DefaultPidsMax:    defaultPidsMax,
+		AdapterAddr:        envvar.Get("SANDBOX_RUNNER_REMOTE_ADAPTER_ADDR"),
+		AdapterToken:       secret(envvar.Get("SANDBOX_RUNNER_REMOTE_ADAPTER_TOKEN")),
+		AdapterCAFile:      envvar.Get("SANDBOX_RUNNER_REMOTE_ADAPTER_CA_FILE"),
+		AdapterCertFile:    envvar.Get("SANDBOX_RUNNER_REMOTE_ADAPTER_CERT_FILE"),
+		AdapterKeyFile:     envvar.Get("SANDBOX_RUNNER_REMOTE_ADAPTER_KEY_FILE"),
+		DaemonOrigin:       envvar.Get("SANDBOX_RUNNER_REMOTE_DAEMON_ORIGIN"),
+		DaemonCAFile:       envvar.Get("SANDBOX_RUNNER_REMOTE_DAEMON_CA_FILE"),
+		DaemonClientBundle: envvar.Get("SANDBOX_RUNNER_REMOTE_DAEMON_CLIENT_BUNDLE"),
+		DaemonConnect:      envvar.Get("SANDBOX_RUNNER_REMOTE_DAEMON_CONNECT") == "true",
+		SandboxImage:       envvar.Get("SANDBOX_RUNNER_REMOTE_SANDBOX_IMAGE"),
+		DefaultMemoryMB:    defaultMemoryMB,
+		DefaultCPUPercent:  defaultCPUPercent,
+		DefaultPidsMax:     defaultPidsMax,
 	}
 	// The upper bounds keep the conversions to bytes and to int32 from overflowing.
 	if err := errors.Join(
 		envvar.IntBetween("SANDBOX_RUNNER_DEFAULT_MEMORY_MB", &cfg.DefaultMemoryMB, 1, math.MaxInt64/mebibyte),
 		envvar.IntBetween("SANDBOX_RUNNER_DEFAULT_CPU_PERCENT", &cfg.DefaultCPUPercent, 1, math.MaxInt32),
-		envvar.IntBetween("SANDBOX_RUNNER_DEFAULT_PIDS_MAX", &cfg.DefaultPidsMax, 1, math.MaxInt32),
+		envvar.IntBetween("SANDBOX_RUNNER_DEFAULT_PIDS_MAX", &cfg.DefaultPidsMax, 0, math.MaxInt32),
 	); err != nil {
 		return Config{}, err
 	}

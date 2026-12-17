@@ -23,3 +23,8 @@ These are not in the proto:
 - **Daemon.** The daemon authenticates nobody, and sandbox code runs as its user, so make sure that only the runner can reach port 8081 of a sandbox, as the Docker and Firecracker runtimes do with their networks. The runner sends `headers` with each request and waits for `/healthz` after a create; a `401` or `403` fails the create. Use `https` for `base_url` on a network you do not trust.
 - **Image.** The adapter runs exactly the digest, with the image's own entrypoint, user 1000, no capabilities, `no-new-privileges`, the limits of the request, no IPv6, and `/home/user`, `/work`, `/tmp` and `/dev/shm` writable.
 - **Tar rules** (for volumes, not used yet): unpack within the counts, read-only, and refuse absolute paths, `..`, hard links, devices and paths through an earlier symlink. A symlink may point anywhere.
+
+## Substrate proof of concept
+
+See [Agent Substrate remote adapter](quickstart-substrate-remote.md) for the
+separate adapter image, Kind deployment overlay, and supported lab checks.

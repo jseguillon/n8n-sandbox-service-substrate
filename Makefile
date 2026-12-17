@@ -221,3 +221,14 @@ down:
 ## smoke: Core API smoke test against local compose (create, exec, clock, DNS, HTTPS, files, bulk upload, egress public/none, shared volume if the service has them).
 smoke:
 	sh scripts/smoke-local-sandbox.sh
+
+ADAPTER_IMAGE ?= n8n-substrate-adapter:poc
+RUNNER_IMAGE ?= n8n-runner-remote:poc
+
+.PHONY: substrate-remote-images substrate-remote-kind
+substrate-remote-images:
+	docker build -f Dockerfile.substrate-adapter -t "$(ADAPTER_IMAGE)" .
+	docker build -f Dockerfile.runner-remote -t "$(RUNNER_IMAGE)" .
+
+substrate-remote-kind:
+	./scripts/deploy-substrate-remote-kind.sh

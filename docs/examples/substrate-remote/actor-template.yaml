@@ -1,0 +1,23 @@
+metadata:
+  atespace: "${ATESPACE}"
+  name: "${ACTOR_TEMPLATE}"
+workerSelector:
+  matchLabels:
+    workload: "${ATE_WORKLOAD}"
+containers:
+  - name: sandbox
+    image: "${SANDBOX_IMAGE}"
+    wakeupProbe:
+      httpGet: {path: /healthz, port: 8081}
+      timeoutSeconds: 120
+    securityContext:
+      capabilities:
+        drop: [ALL]
+resources:
+  limits:
+    cpuMillicores: "1000"
+    memoryBytes: "536870912"
+snapshotConfig:
+  preferredFidelity: SNAPSHOT_FIDELITY_ROOTFS
+  goldenSnapshotConfig:
+    mode: GOLDEN_SNAPSHOT_MODE_DISABLED

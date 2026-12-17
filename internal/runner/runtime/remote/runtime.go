@@ -95,6 +95,10 @@ func New(runnerCfg *config.Config, cfg Config) (*Runtime, error) {
 	if err != nil {
 		return nil, err
 	}
+	transport, err := newDaemonTransport(cfg)
+	if err != nil {
+		return nil, err
+	}
 	connection, err := grpc.NewClient(cfg.AdapterAddr,
 		grpc.WithTransportCredentials(credentials.NewTLS(tlsConfig)),
 		grpc.WithPerRPCCredentials(bearerCredentials{token: cfg.AdapterToken}))
@@ -103,6 +107,7 @@ func New(runnerCfg *config.Config, cfg Config) (*Runtime, error) {
 	}
 	runtime := newRuntime(pb.NewRemoteRuntimeClient(connection), runnerCfg, cfg)
 	runtime.connection = connection
+	runtime.daemonClient.Transport = transport
 	return runtime, nil
 }
 
@@ -569,3 +574,6 @@ func (r *Runtime) lookup(sandboxID string) (sandbox, bool) {
 	current, found := r.sandboxesByID[sandboxID]
 	return current, found
 }
+
+// DaemonTransport is shared by the proxy and the daemon readiness probe.
+func (r *Runtime) DaemonTransport() http.RoundTripper { return r.daemonClient.Transport }
