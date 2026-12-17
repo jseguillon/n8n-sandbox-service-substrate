@@ -33,7 +33,20 @@ for secret in substrate-remote-auth substrate-remote-tls "$RUNNER_REGISTRATION_S
 done
 
 make substrate-remote-images ADAPTER_IMAGE="$ADAPTER_IMAGE" RUNNER_IMAGE="$RUNNER_IMAGE"
-kind load docker-image --name "$KIND_CLUSTER" "$ADAPTER_IMAGE" "$RUNNER_IMAGE"
+if [[ -n ${KIND_IMAGE_REGISTRY:-} ]]; then
+	# Use the cluster registry mirror when kind load cannot read containerd.
+	command -v crane >/dev/null || { echo "Missing required tool: crane" >&2; exit 1; }
+	adapter_ref="$KIND_IMAGE_REGISTRY/n8n-ci/substrate-adapter:poc"
+	runner_ref="$KIND_IMAGE_REGISTRY/n8n-ci/runner-remote:poc"
+	docker tag "$ADAPTER_IMAGE" "$adapter_ref"
+	docker tag "$RUNNER_IMAGE" "$runner_ref"
+	docker push "$adapter_ref"
+	docker push "$runner_ref"
+	ADAPTER_IMAGE="$adapter_ref@$(crane digest "$adapter_ref")"
+	RUNNER_IMAGE="$runner_ref@$(crane digest "$runner_ref")"
+else
+	kind load docker-image --name "$KIND_CLUSTER" "$ADAPTER_IMAGE" "$RUNNER_IMAGE"
+fi
 
 # Access policy and the ActorTemplate are provisioned separately to avoid
 # replacing an existing policy or Atespace implicitly.

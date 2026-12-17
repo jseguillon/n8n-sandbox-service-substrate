@@ -59,7 +59,10 @@ Control API to their intended clients.
    [the deploy script](../scripts/deploy-substrate-remote-kind.sh) exported,
    run `make substrate-remote-kind`. It builds the separate runner and
    adapter images, loads them into the named Kind cluster, and applies the
-   single-runner overlay. Rollout status alone is not a functional check.
+   single-runner overlay. Set `KIND_IMAGE_REGISTRY` to an already-configured
+   Kind registry mirror (such as `localhost:5001`) to push images and deploy
+   by digest instead of using `kind load`. Rollout status alone is not a
+   functional check.
 
 ## Acceptance checks
 

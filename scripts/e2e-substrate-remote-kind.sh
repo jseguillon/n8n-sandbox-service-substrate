@@ -16,7 +16,7 @@ export SERVICE_NS=sandbox-system ATESPACE=ci-workspaces ACTOR_TEMPLATE=ci-stock-
 export ATE_API_ENDPOINT=api.ate-system.svc:443 ATE_TOKEN_AUDIENCE=api.ate-system.svc
 export ROUTER_CONNECT_ORIGIN=https://atenet-router.ate-system.svc:8444
 export RUNNER_REGISTRATION_SECRET=runner-ci-registration RUNNER_TLS_SECRET=runner-ci-tls
-export RUNNER_ID=substrate-remote-runner-0
+export RUNNER_ID=substrate-remote-runner-0 KIND_IMAGE_REGISTRY=localhost:5001
 ate_version=v1.0.1
 ate_images=ghcr.io/agent-substrate/substrate
 worker_ns=sandbox-workers
@@ -97,13 +97,15 @@ envsubst <docs/examples/substrate-remote/access-policy.yaml | ate create access-
 echo '::endgroup::'
 
 echo '::group::Build the stock daemon and deploy the sandbox API'
-image=localhost:5001/n8n-ci/workspace:smoke
+image="$KIND_IMAGE_REGISTRY/n8n-ci/workspace:smoke"
 docker build -f Dockerfile.sandbox -t "$image" .
 docker push "$image"
 export SANDBOX_IMAGE="$image@$(crane digest "$image")"
 envsubst <docs/examples/substrate-remote/actor-template.yaml | ate --preview create actor-template --filename -
-docker build -f Dockerfile.api -t n8n-sandbox-api:ci .
-kind load docker-image --name "$KIND_CLUSTER" n8n-sandbox-api:ci
+api_image="$KIND_IMAGE_REGISTRY/n8n-ci/sandbox-api:smoke"
+docker build -f Dockerfile.api -t "$api_image" .
+docker push "$api_image"
+api_image="$api_image@$(crane digest "$api_image")"
 
 bash scripts/bootstrap-mtls.sh --out-dir "$work/tls" --api-san "$api_dns" --control-sans "$runner_dns"
 adapter_dns="substrate-remote-adapter.$SERVICE_NS.svc"
@@ -149,7 +151,7 @@ SANDBOX_API_RUNNER_CONTROL_GRPC_TLS_KEY_FILE=/api-tls/control-grpc-api-client.ke
 ENV
 k -n "$SERVICE_NS" create secret generic "$RUNNER_REGISTRATION_SECRET" --from-env-file="$work/runner.env"
 k -n "$SERVICE_NS" create secret generic api-ci-env --from-env-file="$work/api.env"
-k -n "$SERVICE_NS" create -f - <<'YAML'
+k -n "$SERVICE_NS" create -f - <<YAML
 apiVersion: v1
 kind: Service
 metadata: {name: sandbox-api}
@@ -172,8 +174,8 @@ spec:
     spec:
       containers:
         - name: api
-          image: n8n-sandbox-api:ci
-          imagePullPolicy: Never
+          image: "$api_image"
+          imagePullPolicy: IfNotPresent
           envFrom:
             - secretRef: {name: api-ci-env}
           volumeMounts:
