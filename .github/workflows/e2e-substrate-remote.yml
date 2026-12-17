@@ -63,3 +63,11 @@ jobs:
           go install github.com/google/go-containerregistry/cmd/crane@v0.20.7
       - name: Smoke-test two real workspace routes on ephemeral Kind
         run: ./scripts/e2e-substrate-remote-kind.sh
+      - name: Upload Kind diagnostics
+        if: ${{ always() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: substrate-kind-diagnostics-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/substrate-kind-diagnostics
+          retention-days: 7
+          if-no-files-found: warn

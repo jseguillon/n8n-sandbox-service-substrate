@@ -93,3 +93,7 @@ markers at the same path and an exec stream, observes the first Actor enter
 checks the same Actor UID and retained file. It touches the second workspace
 while it waits and checks that its marker is unchanged. This tests local
 ROOTFS continuation, not recovery after worker loss or snapshot upload.
+
+The job uploads `substrate-kind-diagnostics-<attempt>` even on test failure.
+It collects Kind node logs, pod logs, events, HTTP status, and exec events before
+cleanup. It does not collect the kubeconfig, Secret manifests or TLS key files.
