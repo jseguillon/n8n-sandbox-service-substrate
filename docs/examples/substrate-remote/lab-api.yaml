@@ -1,0 +1,36 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: sandbox-api
+spec:
+  selector: {app: sandbox-api}
+  ports:
+    - {name: http, port: 8080}
+    - {name: registration, port: 9090}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: sandbox-api
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: sandbox-api}
+  template:
+    metadata:
+      labels: {app: sandbox-api}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - name: api
+          image: "${LAB_API_IMAGE}"
+          imagePullPolicy: IfNotPresent
+          envFrom:
+            - secretRef: {name: substrate-remote-api-env}
+          volumeMounts:
+            - {name: api-tls, mountPath: /api-tls, readOnly: true}
+          readinessProbe:
+            httpGet: {path: /healthz, port: 8080}
+      volumes:
+        - name: api-tls
+          secret: {secretName: substrate-remote-api-tls}

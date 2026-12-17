@@ -8,6 +8,7 @@ on:
       - ".github/workflows/e2e-substrate-remote.yml"
       - "scripts/e2e-substrate-remote-kind.sh"
       - "scripts/deploy-substrate-remote-kind.sh"
+      - "scripts/bootstrap-substrate-remote-kind.sh"
       - "scripts/bootstrap-mtls.sh"
       - "Dockerfile.api"
       - "Dockerfile.runner-remote"
@@ -43,6 +44,7 @@ jobs:
         run: |
           bash -n scripts/e2e-substrate-remote-kind.sh
           bash -n scripts/deploy-substrate-remote-kind.sh
+          bash -n scripts/bootstrap-substrate-remote-kind.sh
           go test -race ./internal/substrateadapter ./internal/runner/runtime/remote ./internal/runner
   smoke:
     needs: focused

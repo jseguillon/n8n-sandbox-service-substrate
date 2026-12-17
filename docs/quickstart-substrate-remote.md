@@ -22,44 +22,72 @@ image build together. The runner must not import adapter code.
   empty ATE policy before waking an offline Actor. It rejects `PUBLIC`
   rather than ignoring any requested restriction.
 
-## Before deploying
+## Deploy the local lab
 
-Use a disposable Kind cluster with Agent Substrate and an active WorkerPool,
-a dedicated Atespace and a dedicated Sandbox Service API with no other
-eligible runner. This example does not provision the API, Substrate
-controllers, certificates or NetworkPolicies. Do not send customer workloads
-to the POC. Substrate v1.0 does not expose every isolation control in the
-n8n remote runtime contract (notably no-new-privileges and a per-Actor PID
-limit). This POC does not claim production conformance. Verify actual UID,
-capabilities, isolation and empty egress on the chosen worker before any
-shared deployment. Projected pod identity requires the corresponding
-Kubernetes features and Substrate signers. Allow only the runner's ServiceAccount
-identity on the lab router and limit access to the runner, adapter and ATE
-Control API to their intended clients.
+Start Docker and install Kind v0.31.0, `kubectl`, `envsubst`, Go 1.27 or newer,
+Git, `crane`, OpenSSL, and Python 3. Then run:
 
-1. Prepare `docs/examples/substrate-remote/access-policy.yaml` and
+```sh
+make substrate-remote-kind
+```
+
+The first run creates `substrate-remote` if needed and bootstraps the lab on an
+empty cluster. It installs Substrate v1.0.1, a gVisor WorkerPool, the Atespace
+and ActorTemplate, the Sandbox Service API, and generated TLS and registration
+Secrets. The API uses a ClusterIP Service. To inspect the default lab without
+changing your current Kubernetes context:
+
+```bash
+kubectl --kubeconfig <(kind get kubeconfig --name substrate-remote) \
+  --context kind-substrate-remote -n sandbox-system get pods
+```
+
+Rerun the same command if setup is interrupted. Set `KIND_CLUSTER` to use a
+different disposable Kind cluster. For a manually configured lab, see below.
+
+Do not send customer workloads to this POC. Substrate v1.0 does not expose all
+isolation controls in the n8n remote runtime contract (notably no-new-privileges
+and a per-Actor PID limit). Check UID, capabilities, isolation, and empty egress
+on the chosen worker before any shared deployment.
+
+## Deploy to a preconfigured lab
+
+Use a dedicated Sandbox Service API with no other eligible runner. Projected pod
+identity requires the corresponding Kubernetes features and Substrate signers.
+Limit the runner, adapter, and ATE Control API to their intended clients.
+
+1. Export these defaults before rendering the lab manifests, or use your own
+   values and keep them exported for deployment:
+
+   ```sh
+   export SERVICE_NS=sandbox-system ATESPACE=substrate-remote ATE_WORKLOAD=substrate-remote
+   export ACTOR_TEMPLATE=substrate-remote-stock-rootfs
+   export SANDBOX_IMAGE=docker.io/n8nio/n8n-sandbox-service-sandbox@sha256:83d7cf8eb48ec0a5098f66fed2d02939490065f57e83f59a78e8fd9c0428d953
+   ```
+
+   Render `docs/examples/substrate-remote/access-policy.yaml` and
    `actor-template.yaml` with `envsubst`. Install the policy in the dedicated
    Atespace and create the new template with `kubectl ate`. Do not replace
    an existing Atespace policy. Use the same stock `SANDBOX_IMAGE` digest
    for the template and runner. Check that the router Service exposes its
-   TLS CONNECT listener (normally 8444); the ordinary HTTPS listener routes
-   to Actor port 80. The adapter's Kubernetes ServiceAccount needs Control
-   access; the runner's SPIFFE ID needs router ingress access.
+   TLS CONNECT listener (default `https://atenet-router.ate-system.svc:8444`);
+   the ordinary HTTPS listener routes to Actor port 80. The adapter's Kubernetes
+   ServiceAccount needs Control access; the runner's SPIFFE ID needs router ingress access.
 2. In the example namespace, provision `substrate-remote-auth` with a
    strong random `token` and `substrate-remote-tls` with `tls.crt`,
    `tls.key` and `ca.crt`. Issue the adapter server certificate for
    `substrate-remote-adapter.<namespace>.svc`. Prepare the separate runner
-   registration environment Secret with the API address, registration token,
-   runner API key and TLS file variables documented in
+   registration environment Secret (default `substrate-remote-runner-registration`)
+   with the API address, registration token, runner API key and TLS file variables in
    [Configuration](configuration.md#shared-runner-config). Those variables must
-   point to files provided by `RUNNER_TLS_SECRET`, mounted at `/runner-tls`.
+   point to files provided by `RUNNER_TLS_SECRET` (default
+   `substrate-remote-runner-tls`), mounted at `/runner-tls`.
    The runner serving certificate must include
    `substrate-remote-runner-0.substrate-remote-runner.<namespace>.svc`.
-3. With the required variables at the top of
-   [the deploy script](../scripts/deploy-substrate-remote-kind.sh) exported,
-   run `make substrate-remote-kind`. It builds the separate runner and
-   adapter images, loads them into the named Kind cluster, and applies the
-   single-runner overlay. Set `KIND_IMAGE_REGISTRY` to an already-configured
+3. Run `make substrate-remote-kind` after lab setup. No environment variables are required when
+   the lab matches [the deploy script's defaults](../scripts/deploy-substrate-remote-kind.sh).
+   It builds the runner and adapter images, loads them into the named Kind cluster,
+   and applies the single-runner overlay. Set `KIND_IMAGE_REGISTRY` to an already-configured
    Kind registry mirror (such as `localhost:5001`) to push images and deploy
    by digest instead of using `kind load`. Rollout status alone is not a
    functional check.
