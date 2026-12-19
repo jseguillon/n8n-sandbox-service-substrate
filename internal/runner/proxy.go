@@ -99,7 +99,7 @@ const noBodyCap = -1
 // the delete handlers set it; see DeleteExecutionHandler for why.
 func proxyHandler(rt runnerruntime.Runtime, cfg *config.Config, rec *metrics.RunnerRecorder, maxBody int64, notRunning func(http.ResponseWriter)) http.HandlerFunc {
 	proxy := &httputil.ReverseProxy{
-		Transport: runnerruntime.NoProxyTransport,
+		Transport: daemonTransport(rt),
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			// Of the incoming headers the daemon gets Content-Type alone: never the
 			// fleet X-Api-Key the API sends, nor an Authorization a caller set, nor
@@ -336,4 +336,15 @@ func resolveDaemonURL(writer http.ResponseWriter, request *http.Request, rt runn
 	}
 
 	return daemonBaseURL, true
+}
+
+// daemonTransport is shared by the regular daemon proxy and the exec stream
+// proxy (including reconnects). Both must use the runtime's HTTP transport when
+// it supplies one; local runtimes keep their usual direct, no-proxy behavior.
+// This selection does not affect the runner's gRPC connection to the adapter.
+func daemonTransport(rt runnerruntime.Runtime) http.RoundTripper {
+	if provider, ok := rt.(interface{ DaemonTransport() http.RoundTripper }); ok {
+		return provider.DaemonTransport()
+	}
+	return runnerruntime.NoProxyTransport
 }

@@ -319,11 +319,27 @@ func TestExecProxyStreamsLargeEvent(t *testing.T) {
 	}
 }
 
-func TestExecProxyOneRetry(t *testing.T) {
+type execTransportRuntime struct {
+	*fakeRuntime
+	transport http.RoundTripper
+}
+
+func (runtime *execTransportRuntime) DaemonTransport() http.RoundTripper {
+	return runtime.transport
+}
+
+type execRoundTripper func(*http.Request) (*http.Response, error)
+
+func (transport execRoundTripper) RoundTrip(request *http.Request) (*http.Response, error) {
+	return transport(request)
+}
+
+func TestExecProxyOneRetryUsesRuntimeDaemonTransport(t *testing.T) {
 	t.Parallel()
 	const execID = "test-exec-retry"
 
 	var getCalls atomic.Int32
+	var postTransportCalls, getTransportCalls atomic.Int32
 
 	daemon := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
 		if request.Method == http.MethodPost && request.URL.Path == "/executions" {
@@ -361,7 +377,18 @@ func TestExecProxyOneRetry(t *testing.T) {
 	defer daemon.Close()
 
 	handler := ExecProxyHandler(
-		&fakeRuntime{daemonURL: daemon.URL},
+		&execTransportRuntime{
+			fakeRuntime: &fakeRuntime{daemonURL: daemon.URL},
+			transport: execRoundTripper(func(request *http.Request) (*http.Response, error) {
+				switch request.Method {
+				case http.MethodPost:
+					postTransportCalls.Add(1)
+				case http.MethodGet:
+					getTransportCalls.Add(1)
+				}
+				return daemon.Client().Transport.RoundTrip(request)
+			}),
+		},
 		&config.Config{},
 		metrics.NewRunnerRecorder(false),
 	)
@@ -389,6 +416,10 @@ func TestExecProxyOneRetry(t *testing.T) {
 	}
 	if events[2].Type != "exit" {
 		t.Errorf("event[2]: expected exit, got %s", events[2].Type)
+	}
+
+	if post, get := postTransportCalls.Load(), getTransportCalls.Load(); post != 1 || get != 1 {
+		t.Errorf("runtime transport calls: POST=%d GET=%d; want one of each", post, get)
 	}
 
 	if calls := getCalls.Load(); calls != 1 {
