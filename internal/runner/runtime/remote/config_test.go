@@ -13,6 +13,9 @@ func TestLoadConfigRefusesAMissingSettingOrAnUnpinnedImage(t *testing.T) {
 		"SANDBOX_RUNNER_REMOTE_SANDBOX_IMAGE":   testImage,
 	}
 	const imageKey = "SANDBOX_RUNNER_REMOTE_SANDBOX_IMAGE"
+	const daemonCA = "SANDBOX_RUNNER_REMOTE_DAEMON_CA_FILE"
+	const daemonCert = "SANDBOX_RUNNER_REMOTE_DAEMON_CERT_FILE"
+	const daemonKey = "SANDBOX_RUNNER_REMOTE_DAEMON_KEY_FILE"
 	cases := map[string]struct {
 		overrides map[string]string
 		wantErr   string
@@ -23,6 +26,11 @@ func TestLoadConfigRefusesAMissingSettingOrAnUnpinnedImage(t *testing.T) {
 		"empty port":            {map[string]string{"SANDBOX_RUNNER_REMOTE_ADAPTER_ADDR": "adapter.example:"}, "port from 1 to 65535"},
 		"only cert":             {map[string]string{"SANDBOX_RUNNER_REMOTE_ADAPTER_CERT_FILE": "/etc/adapter/cert.pem"}, "must be set together"},
 		"only key":              {map[string]string{"SANDBOX_RUNNER_REMOTE_ADAPTER_KEY_FILE": "/etc/adapter/key.pem"}, "must be set together"},
+
+		"daemon mTLS":    {map[string]string{daemonCA: "ca.pem", daemonCert: "cert.pem", daemonKey: "key.pem"}, ""},
+		"no daemon CA":   {map[string]string{daemonCert: "cert.pem", daemonKey: "key.pem"}, daemonCA},
+		"no daemon cert": {map[string]string{daemonCA: "ca.pem", daemonKey: "key.pem"}, daemonCert},
+		"no daemon key":  {map[string]string{daemonCA: "ca.pem", daemonCert: "cert.pem"}, daemonKey},
 	}
 	for key := range valid {
 		cases["no "+key] = struct {
@@ -33,7 +41,7 @@ func TestLoadConfigRefusesAMissingSettingOrAnUnpinnedImage(t *testing.T) {
 
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			settings := map[string]string{}
+			settings := map[string]string{daemonCA: "", daemonCert: "", daemonKey: ""}
 			for key, value := range valid {
 				settings[key] = value
 			}

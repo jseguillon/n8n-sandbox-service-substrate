@@ -221,6 +221,22 @@ assets (see [`internal/runner/runtime/firecracker.ee/README.md`](../internal/run
 
 Every request the runner passes to a sandbox holds a few open files on the runner host while it runs. The per-sandbox limits, including the one for execution `DELETE`s, cap those requests, so the runner's open files grow with the number of sandboxes it runs, not with traffic. Set the runner's open-file limit (`LimitNOFILE` in its systemd unit) for a full runner: about 780 per slot with the default per-sandbox limit, plus headroom for connections to the runner itself, which stay open for up to 120 seconds when idle.
 
+### Remote runner daemon transport
+
+The remote runner uses the same transport for readiness checks, commands, stream reconnects and files. These settings are independent of the adapter's gRPC credentials.
+
+The adapter supplies `daemon_endpoint.base_url` and headers for each sandbox. By default the runner connects directly to that URL. To require HTTPS with TLS 1.3 or later and present a client certificate, set all three variables:
+
+| Variable | Description |
+|---|---|
+| `SANDBOX_RUNNER_REMOTE_DAEMON_CA_FILE` | PEM file with the CA certificates trusted for adapter-selected endpoints. |
+| `SANDBOX_RUNNER_REMOTE_DAEMON_CERT_FILE` | PEM file with the runner's client certificate chain. |
+| `SANDBOX_RUNNER_REMOTE_DAEMON_KEY_FILE` | PEM file with the matching private key. |
+
+For a Kubernetes `podCertificate` projection with `credentialBundlePath`, point both `CERT_FILE` and `KEY_FILE` at the same mounted PEM file. New TLS handshakes pick up changes to the certificate and key.
+
+The runner verifies the hostname from the adapter's URL against the configured CA. Use a dedicated CA to limit which servers can request the runner's client certificate.
+
 ## Sandbox daemon
 
 These variables are set inside each sandbox container and are typically baked into the sandbox image or passed through the runner.

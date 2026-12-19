@@ -53,6 +53,10 @@ type Config struct {
 	// and SANDBOX_RUNNER_REMOTE_ADAPTER_KEY_FILE.
 	AdapterCertFile string
 	AdapterKeyFile  string
+	// These credentials authenticate daemon traffic separately from adapter RPCs.
+	DaemonCAFile   string
+	DaemonCertFile string
+	DaemonKeyFile  string
 	// SandboxImage is the sandbox image, pinned as name@sha256:<digest>.
 	// Parsed from SANDBOX_RUNNER_REMOTE_SANDBOX_IMAGE (required).
 	SandboxImage string
@@ -76,6 +80,10 @@ func LoadConfig() (Config, error) {
 		DefaultMemoryMB:   defaultMemoryMB,
 		DefaultCPUPercent: defaultCPUPercent,
 		DefaultPidsMax:    defaultPidsMax,
+
+		DaemonCAFile:   envvar.Get("SANDBOX_RUNNER_REMOTE_DAEMON_CA_FILE"),
+		DaemonCertFile: envvar.Get("SANDBOX_RUNNER_REMOTE_DAEMON_CERT_FILE"),
+		DaemonKeyFile:  envvar.Get("SANDBOX_RUNNER_REMOTE_DAEMON_KEY_FILE"),
 	}
 	// The upper bounds keep the conversions to bytes and to int32 from overflowing.
 	if err := errors.Join(
@@ -99,10 +107,17 @@ func (cfg Config) validate() error {
 	if (cfg.AdapterCertFile == "") != (cfg.AdapterKeyFile == "") {
 		return errors.New("SANDBOX_RUNNER_REMOTE_ADAPTER_CERT_FILE and SANDBOX_RUNNER_REMOTE_ADAPTER_KEY_FILE must be set together")
 	}
+	if cfg.daemonMTLSConfigured() && (cfg.DaemonCAFile == "" || cfg.DaemonCertFile == "" || cfg.DaemonKeyFile == "") {
+		return errors.New("SANDBOX_RUNNER_REMOTE_DAEMON_CA_FILE, SANDBOX_RUNNER_REMOTE_DAEMON_CERT_FILE and SANDBOX_RUNNER_REMOTE_DAEMON_KEY_FILE must be set together")
+	}
 	if !pinnedImagePattern.MatchString(cfg.SandboxImage) {
 		return errors.New("SANDBOX_RUNNER_REMOTE_SANDBOX_IMAGE must be pinned as name@sha256:<64 hex characters>")
 	}
 	return nil
+}
+
+func (cfg Config) daemonMTLSConfigured() bool {
+	return cfg.DaemonCAFile != "" || cfg.DaemonCertFile != "" || cfg.DaemonKeyFile != ""
 }
 
 // tlsConfig trusts the configured CA only.
